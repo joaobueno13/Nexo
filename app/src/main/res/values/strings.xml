@@ -1,4 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Nexo</string>
+
+    <string name="permission_title">Acesso aos arquivos</string>
+    <string name="permission_text">O Nexo precisa do acesso a todos os arquivos para mostrar as pastas do aparelho. Ele não usa a internet: nada sai do seu celular.</string>
+    <string name="permission_button">Abrir configurações</string>
+
+    <string name="internal_storage">Armazenamento interno</string>
+    <string name="folder">Pasta</string>
+    <string name="file">Arquivo</string>
+    <string name="file_details">%1$s · %2$s</string>
+    <string name="loading">Carregando</string>
+    <string name="empty_folder">Pasta vazia</string>
+    <string name="error_access_denied">O Android não permite acessar esta pasta</string>
+    <string name="error_not_found">Esta pasta não existe mais</string>
+    <string name="error_other">Não foi possível ler esta pasta</string>
 </resources>

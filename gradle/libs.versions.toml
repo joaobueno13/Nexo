@@ -4,11 +4,16 @@ kotlin = "2.5.0"
 # Compose 1.13+ (BOM 2026.11.01 em diante) exige compileSdk 37.1.
 composeBom = "2026.09.00"
 activityCompose = "1.13.1"
+# Igual à versão que o Compose traz para o app.
+coroutines = "1.9.0"
+junit = "4.13.2"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
