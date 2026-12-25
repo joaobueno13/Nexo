@@ -2,6 +2,7 @@ package com.joaobueno13.nexo.ui
 
 import com.joaobueno13.nexo.data.FileRepository
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.Volume
 import java.io.IOException
 import java.nio.file.AccessDeniedException
 import java.nio.file.NoSuchFileException
@@ -15,15 +16,20 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BrowserViewModelTest {
-    private val root = Paths.get("raiz")
+    private val internal = Volume(Paths.get("interno"), "Interno")
+    private val card = Volume(Paths.get("cartao"), "Cartão")
+    private val root = internal.root
     private val photos = root.resolve("fotos")
+    private val camera = photos.resolve("camera")
+
+    private val listed = mutableListOf<Path>()
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -31,29 +37,101 @@ class BrowserViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel(list: suspend (Path) -> List<FileItem>) =
-        BrowserViewModel(
-            object : FileRepository {
-                override suspend fun list(folder: Path) = list(folder)
-            },
-            root,
-        )
+    private fun viewModel(
+        removable: suspend () -> List<Volume> = { emptyList() },
+        list: suspend (Path) -> List<FileItem> = { listOf(item(it.resolve("a"))) },
+    ) = BrowserViewModel(
+        object : FileRepository {
+            override suspend fun list(folder: Path): List<FileItem> {
+                listed += listOf(folder)
+                return list(folder)
+            }
+        },
+        internal,
+        removable,
+    )
 
     private fun item(path: Path) = FileItem(path, path.fileName.toString(), false, 0, 0)
 
+    private val BrowserViewModel.active get() = state.value.active
+
     @Test
-    fun `entra na pasta e volta sem passar da raiz`() {
-        val vm = viewModel { listOf(item(it.resolve("a"))) }
-
+    fun `voltar segue o historico e nao a hierarquia`() {
+        val vm = viewModel()
+        vm.open(camera)
         vm.open(photos)
-        assertEquals(photos, vm.state.value.folder)
-        assertFalse(vm.state.value.isRoot)
-        assertEquals(FolderContent.Loaded(listOf(item(photos.resolve("a")))), vm.state.value.content)
+        assertEquals(FolderContent.Loaded(listOf(item(photos.resolve("a")))), vm.active.content)
 
-        vm.goUp()
-        vm.goUp()
-        assertEquals(root, vm.state.value.folder)
-        assertTrue(vm.state.value.isRoot)
+        vm.goBack()
+        assertEquals(camera, vm.active.folder)
+        vm.goBack()
+        vm.goBack()
+        assertEquals(root, vm.active.folder)
+        assertTrue(vm.active.history.isEmpty())
+    }
+
+    @Test
+    fun `voltar recupera a rolagem da visita`() {
+        val vm = viewModel()
+        val first = vm.active.visit
+        vm.open(photos)
+        vm.goBack()
+        assertSame(first, vm.active.visit)
+    }
+
+    @Test
+    fun `abrir a pasta atual nao cria historico`() {
+        val vm = viewModel()
+        vm.open(root)
+        assertTrue(vm.active.history.isEmpty())
+    }
+
+    @Test
+    fun `abas sao independentes e so a visivel le arquivos`() {
+        val vm = viewModel()
+        vm.open(photos)
+        assertEquals(listOf(photos), listed)
+
+        vm.selectTab(1)
+        assertEquals(root, vm.active.folder)
+        assertTrue(vm.active.history.isEmpty())
+        vm.open(camera)
+
+        vm.selectTab(0)
+        assertEquals(photos, vm.active.folder)
+        assertEquals(1, vm.active.history.size)
+        assertEquals(listOf(photos, root, camera, photos), listed)
+    }
+
+    @Test
+    fun `leitura lenta de uma aba nao aparece na outra`() {
+        val slow = CompletableDeferred<List<FileItem>>()
+        val vm = viewModel { if (it == photos) slow.await() else emptyList() }
+        vm.open(photos)
+        assertEquals(FolderContent.Loading, vm.active.content)
+
+        vm.selectTab(1)
+        slow.complete(listOf(item(photos.resolve("a"))))
+        assertEquals(FolderContent.Loaded(emptyList()), vm.active.content)
+
+        vm.selectTab(0)
+        assertEquals(FolderContent.Loaded(listOf(item(photos.resolve("a")))), vm.active.content)
+    }
+
+    @Test
+    fun `cartao removido avisa e permite voltar`() {
+        var volumes = listOf(card)
+        val vm = viewModel(removable = { volumes })
+        vm.refresh()
+        assertEquals(listOf(internal, card), vm.state.value.volumes)
+        vm.open(card.root)
+
+        volumes = emptyList()
+        vm.refresh()
+        assertEquals(FolderContent.Failed(FolderError.VOLUME_REMOVED), vm.active.content)
+
+        vm.goBack()
+        assertTrue(vm.active.content is FolderContent.Loaded)
     }
 
     @Test
@@ -66,21 +144,7 @@ class BrowserViewModelTest {
         for ((exception, expected) in cases) {
             val vm = viewModel { throw exception }
             vm.refresh()
-            assertEquals(FolderContent.Failed(expected), vm.state.value.content)
+            assertEquals(FolderContent.Failed(expected), vm.active.content)
         }
-    }
-
-    @Test
-    fun `leitura lenta da pasta anterior nao substitui a atual`() {
-        val slow = CompletableDeferred<List<FileItem>>()
-        val vm = viewModel { if (it == photos) slow.await() else emptyList() }
-
-        vm.open(photos)
-        assertEquals(FolderContent.Loading, vm.state.value.content)
-        vm.goUp()
-        slow.complete(listOf(item(photos.resolve("a"))))
-
-        assertEquals(root, vm.state.value.folder)
-        assertEquals(FolderContent.Loaded(emptyList()), vm.state.value.content)
     }
 }

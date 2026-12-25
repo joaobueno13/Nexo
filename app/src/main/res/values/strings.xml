@@ -14,5 +14,7 @@
     <string name="empty_folder">Pasta vazia</string>
     <string name="error_access_denied">O Android não permite acessar esta pasta</string>
     <string name="error_not_found">Esta pasta não existe mais</string>
+    <string name="error_volume_removed">O cartão SD foi removido</string>
+    <string name="choose_storage">Escolher armazenamento</string>
     <string name="error_other">Não foi possível ler esta pasta</string>
 </resources>

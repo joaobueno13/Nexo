@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.joaobueno13.nexo.data.LocalFileRepository
+import com.joaobueno13.nexo.data.removableVolumes
+import com.joaobueno13.nexo.domain.Volume
 import com.joaobueno13.nexo.ui.BrowserScreen
 import com.joaobueno13.nexo.ui.BrowserViewModel
 import com.joaobueno13.nexo.ui.PermissionScreen
@@ -33,9 +35,14 @@ class MainActivity : ComponentActivity() {
     private val browser: BrowserViewModel by viewModels {
         viewModelFactory {
             initializer {
+                val context = applicationContext
                 BrowserViewModel(
                     LocalFileRepository(),
-                    Environment.getExternalStorageDirectory().toPath(),
+                    Volume(
+                        Environment.getExternalStorageDirectory().toPath(),
+                        context.getString(R.string.internal_storage),
+                    ),
+                    removableVolumes = { removableVolumes(context) },
                 )
             }
         }

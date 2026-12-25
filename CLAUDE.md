@@ -95,7 +95,7 @@
 
 Cada etapa só começa depois que a anterior for testada e aprovada.
 
-- [ ] 1. Projeto base, permissão de armazenamento e listagem
+- [x] 1. Projeto base, permissão de armazenamento e listagem
 - [ ] 2. Navegação, caminho clicável e duas abas
 - [ ] 3. Criar, renomear e lixeira
 - [ ] 4. Copiar e mover, com fila, serviço e conflitos
