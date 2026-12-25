@@ -102,7 +102,7 @@ Cada etapa só começa depois que a anterior for testada e aprovada.
 - [x] 5. ZIP
 - [x] 6. 7z, TAR e extração de RAR
 - [x] 7. Busca, ordenação, miniaturas e "abrir com"
-- [ ] 8. Editor de texto, propriedades e lote
+- [x] 8. Editor de texto, propriedades e lote
 - [ ] 9. Medição e ajuste de desempenho e bateria
 
 ## 9. Critérios de aceite

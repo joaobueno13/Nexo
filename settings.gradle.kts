@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Nexo"
-include(":app")
+include(":app", ":medicao")
