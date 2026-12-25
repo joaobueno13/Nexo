@@ -71,10 +71,12 @@ import com.joaobueno13.nexo.domain.Crumb
 import com.joaobueno13.nexo.domain.FileItem
 import com.joaobueno13.nexo.domain.Volume
 import com.joaobueno13.nexo.domain.breadcrumbs
+import com.joaobueno13.nexo.operations.OperationQueue
 import java.nio.file.Path
 
 @Composable
-fun BrowserScreen(viewModel: BrowserViewModel, onOpenTrash: () -> Unit) {
+fun BrowserScreen(viewModel: BrowserViewModel, queue: OperationQueue, onOpenTrash: () -> Unit) {
+    val operations by queue.state.collectAsState()
     val state by viewModel.state.collectAsState()
     val tab = state.active
     val selecting = tab.selection.isNotEmpty()
@@ -82,6 +84,10 @@ fun BrowserScreen(viewModel: BrowserViewModel, onOpenTrash: () -> Unit) {
     BackHandler(enabled = selecting || tab.history.isNotEmpty(), onBack = viewModel::goBack)
     ReportSnackbar(state.report, snackbar, viewModel)
     state.nameDialog?.let { NameDialog(it, state.busy, viewModel::confirmName, viewModel::dismissNameDialog) }
+
+    state.conflict?.let { prompt ->
+        key(prompt.current) { ConflictDialog(prompt, viewModel::resolveConflict, viewModel::cancelConflicts) }
+    }
 
     Scaffold(
         topBar = {
@@ -106,6 +112,18 @@ fun BrowserScreen(viewModel: BrowserViewModel, onOpenTrash: () -> Unit) {
                         }
                     }
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            }
+        },
+        bottomBar = {
+            val clipboard = state.clipboard
+            if (clipboard != null || operations.running != null) {
+                BottomPanel {
+                    if (clipboard != null) {
+                        val canPaste = !state.busy && tab.content is FolderContent.Loaded
+                        PasteRow(clipboard, canPaste, viewModel::paste, viewModel::clearClipboard)
+                    }
+                    OperationRow(operations, queue::stopCurrent)
                 }
             }
         },
@@ -351,6 +369,8 @@ private fun SelectionBar(count: Int, enabled: Boolean, viewModel: BrowserViewMod
             Modifier.weight(1f),
             style = MaterialTheme.typography.titleMedium,
         )
+        IconAction(R.drawable.ic_copy, R.string.copy, enabled) { viewModel.copySelection(move = false) }
+        IconAction(R.drawable.ic_move, R.string.move, enabled) { viewModel.copySelection(move = true) }
         if (count == 1) IconAction(R.drawable.ic_edit, R.string.rename, enabled, viewModel::askRename)
         IconAction(R.drawable.ic_delete, R.string.move_to_trash, enabled, viewModel::trashSelection)
     }

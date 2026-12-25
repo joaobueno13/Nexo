@@ -1,11 +1,16 @@
 package com.joaobueno13.nexo.ui
 
 import com.joaobueno13.nexo.data.FileRepository
+import com.joaobueno13.nexo.data.TransferRepository
 import com.joaobueno13.nexo.data.TrashRepository
+import com.joaobueno13.nexo.domain.Conflict
+import com.joaobueno13.nexo.domain.ConflictChoice
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.TrashItem
 import com.joaobueno13.nexo.domain.TrashResult
 import com.joaobueno13.nexo.domain.Volume
+import com.joaobueno13.nexo.operations.OperationControl
 import java.io.IOException
 import java.nio.file.AccessDeniedException
 import java.nio.file.FileAlreadyExistsException
@@ -39,6 +44,8 @@ class BrowserViewModelTest {
     private val changes = mutableListOf<String>()
     private var changeError: IOException? = null
     private val trash = FakeTrash()
+    private var conflicting = emptySet<Path>()
+    private val queued = mutableListOf<Operation>()
 
     private fun change(description: String) {
         changeError?.let { throw it }
@@ -58,7 +65,7 @@ class BrowserViewModelTest {
             if (item.origin in failing) throw IOException("x")
             restored.add(item.origin)
         }
-        override suspend fun delete(item: TrashItem) = Unit
+        override suspend fun delete(item: TrashItem, checkStopped: () -> Unit) = Unit
     }
 
     @Before
@@ -81,6 +88,12 @@ class BrowserViewModelTest {
             override suspend fun rename(path: Path, newName: String) = change("${path.fileName} > $newName")
         },
         trash,
+        object : TransferRepository {
+            override suspend fun findConflicts(sources: List<Path>, targetFolder: Path) =
+                sources.filter { it in conflicting }.map { Conflict(item(it), item(targetFolder.resolve(it.fileName))) }
+            override suspend fun transfer(request: Operation.Transfer, control: OperationControl) = error("na fila")
+        },
+        { queued.add(it) },
         internal,
         removable,
     )
@@ -265,5 +278,52 @@ class BrowserViewModelTest {
         vm.askRename()
         assertNull(vm.state.value.nameDialog)
         assertEquals(listOf("Android"), vm.state.value.report?.failed)
+    }
+
+    private fun copied(vararg paths: Path): BrowserViewModel {
+        val vm = viewModel { folder -> if (folder == root) paths.map(::item) else emptyList() }
+        vm.refresh()
+        paths.forEach(vm::toggleSelection)
+        vm.copySelection(move = true)
+        vm.open(photos)
+        return vm
+    }
+
+    @Test
+    fun `cola na pasta aberta sem perguntar se nao ha conflito`() {
+        val vm = copied(a, b)
+        vm.paste()
+        val operation = queued.single() as Operation.Transfer
+        assertEquals(listOf(a, b), operation.sources)
+        assertEquals(photos, operation.targetFolder)
+        assertTrue(operation.move)
+        assertNull(vm.state.value.clipboard)
+    }
+
+    @Test
+    fun `so comeca depois de decidir todos os conflitos`() {
+        val c = root.resolve("c")
+        conflicting = setOf(a, b, c)
+        val vm = copied(a, b, c)
+        vm.paste()
+        assertEquals(3, vm.state.value.conflict?.remaining)
+        vm.resolveConflict(ConflictChoice.REPLACE, toAll = false)
+        assertTrue(queued.isEmpty())
+        vm.resolveConflict(ConflictChoice.SKIP, toAll = true)
+        assertEquals(
+            mapOf(a to ConflictChoice.REPLACE, b to ConflictChoice.SKIP, c to ConflictChoice.SKIP),
+            (queued.single() as Operation.Transfer).choices,
+        )
+        assertNull(vm.state.value.conflict)
+    }
+
+    @Test
+    fun `cancelar nos conflitos nao inicia nada`() {
+        conflicting = setOf(a)
+        val vm = copied(a)
+        vm.paste()
+        vm.cancelConflicts()
+        assertTrue(queued.isEmpty())
+        assertEquals(listOf(a), vm.state.value.clipboard?.paths)
     }
 }

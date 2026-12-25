@@ -1,14 +1,19 @@
 package com.joaobueno13.nexo
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,17 +31,20 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.joaobueno13.nexo.data.LocalFileRepository
-import com.joaobueno13.nexo.data.LocalTrashRepository
 import com.joaobueno13.nexo.data.removableVolumes
 import com.joaobueno13.nexo.domain.Volume
+import com.joaobueno13.nexo.operations.OperationService
 import com.joaobueno13.nexo.ui.BrowserScreen
 import com.joaobueno13.nexo.ui.BrowserViewModel
+import com.joaobueno13.nexo.ui.OperationReports
 import com.joaobueno13.nexo.ui.PermissionScreen
 import com.joaobueno13.nexo.ui.TrashScreen
 import com.joaobueno13.nexo.ui.TrashViewModel
 
 class MainActivity : ComponentActivity() {
+    private val app get() = application as NexoApp
     private var hasFileAccess by mutableStateOf(false)
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     private val browser: BrowserViewModel by viewModels {
         viewModelFactory {
@@ -42,7 +52,9 @@ class MainActivity : ComponentActivity() {
                 val context = applicationContext
                 BrowserViewModel(
                     LocalFileRepository(),
-                    LocalTrashRepository(),
+                    app.trash,
+                    app.transfers,
+                    app.queue::enqueue,
                     Volume(
                         Environment.getExternalStorageDirectory().toPath(),
                         context.getString(R.string.internal_storage),
@@ -57,7 +69,7 @@ class MainActivity : ComponentActivity() {
         viewModelFactory {
             initializer {
                 val context = applicationContext
-                TrashViewModel(LocalTrashRepository()) {
+                TrashViewModel(app.trash, app.queue::enqueue) {
                     listOf(Environment.getExternalStorageDirectory().toPath()) +
                         removableVolumes(context).map { it.root }
                 }
@@ -72,13 +84,23 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
                     var showTrash by rememberSaveable { mutableStateOf(false) }
+                    val operations by app.queue.state.collectAsState()
+                    OperationReports(operations, app.queue::dismissOutcome, app.queue::dismissInterrupted)
+                    LaunchedEffect(operations.outcomes.size) {
+                        if (operations.outcomes.isEmpty()) return@LaunchedEffect
+                        browser.refresh()
+                        if (showTrash) trash.refresh()
+                    }
+                    LaunchedEffect(operations.running != null) {
+                        if (operations.running != null) askNotificationsIfNeeded()
+                    }
                     when {
                         !hasFileAccess -> PermissionScreen(::openFileAccessSettings)
-                        showTrash -> TrashScreen(trash) {
+                        showTrash -> TrashScreen(trash, app.queue) {
                             showTrash = false
                             browser.refresh()
                         }
-                        else -> BrowserScreen(browser, onOpenTrash = { showTrash = true })
+                        else -> BrowserScreen(browser, app.queue, onOpenTrash = { showTrash = true })
                     }
                 }
             }
@@ -90,6 +112,26 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         hasFileAccess = Environment.isExternalStorageManager()
         if (hasFileAccess) browser.refresh()
+        app.queue.resume()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.isOnScreen = true
+        getSystemService(NotificationManager::class.java).cancel(OperationService.RESULT_ID)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        app.isOnScreen = false
+    }
+
+    /** Recusar não impede a operação: o progresso também aparece no app. */
+    private fun askNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     private fun openFileAccessSettings() {

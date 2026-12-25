@@ -63,6 +63,78 @@
         <item quantity="other">Excluir %d itens de vez?</item>
     </plurals>
     <string name="delete_forever_text">Esta ação não pode ser desfeita.</string>
-    <string name="deleted_forever">Exclusão concluída</string>
-    <string name="delete_failed">Não foi possível excluir por completo. O que restou continua na lixeira:</string>
+
+    <string name="copy">Copiar</string>
+    <string name="move">Mover</string>
+    <string name="paste_here">Colar aqui</string>
+    <plurals name="to_copy">
+        <item quantity="one">%d item para copiar</item>
+        <item quantity="other">%d itens para copiar</item>
+    </plurals>
+    <plurals name="to_move">
+        <item quantity="one">%d item para mover</item>
+        <item quantity="other">%d itens para mover</item>
+    </plurals>
+    <string name="conflict_new">Novo: %1$s</string>
+    <string name="conflict_old">Existente: %1$s</string>
+    <string name="conflict_hint">Ao substituir, o existente vai para a lixeira.</string>
+    <string name="apply_to_all">Fazer o mesmo com todos (%1$d)</string>
+    <string name="replace">Substituir</string>
+    <string name="skip">Pular</string>
+
+    <string name="operations">Operações com arquivos</string>
+    <plurals name="copying">
+        <item quantity="one">Copiando %d item</item>
+        <item quantity="other">Copiando %d itens</item>
+    </plurals>
+    <plurals name="moving">
+        <item quantity="one">Movendo %d item</item>
+        <item quantity="other">Movendo %d itens</item>
+    </plurals>
+    <plurals name="deleting">
+        <item quantity="one">Excluindo %d item</item>
+        <item quantity="other">Excluindo %d itens</item>
+    </plurals>
+    <string name="title_percent">%1$s · %2$d%%</string>
+    <plurals name="in_queue">
+        <item quantity="one">Mais %d operação na fila</item>
+        <item quantity="other">Mais %d operações na fila</item>
+    </plurals>
+    <string name="finished">Operação concluída</string>
+    <string name="finished_with_failures">Operação concluída com falhas</string>
+
+    <plurals name="copied">
+        <item quantity="one">%d item copiado</item>
+        <item quantity="other">%d itens copiados</item>
+    </plurals>
+    <plurals name="moved">
+        <item quantity="one">%d item movido</item>
+        <item quantity="other">%d itens movidos</item>
+    </plurals>
+    <plurals name="deleted_forever">
+        <item quantity="one">%d item excluído de vez</item>
+        <item quantity="other">%d itens excluídos de vez</item>
+    </plurals>
+    <plurals name="skipped">
+        <item quantity="one">%d com itens pulados</item>
+        <item quantity="other">%d com itens pulados</item>
+    </plurals>
+    <string name="operation_incomplete">Nem tudo foi concluído</string>
+    <string name="failure_line">%1$s: %2$s</string>
+    <string name="more_failures">… e mais %1$d</string>
+    <string name="failure_conflict">já existe no destino; nada foi sobrescrito</string>
+    <string name="failure_no_space">não há espaço livre suficiente</string>
+    <string name="failure_inside_itself">uma pasta não pode ir para dentro dela mesma</string>
+    <string name="failure_same_folder">já está nesta pasta</string>
+    <string name="failure_system_folder">pasta protegida do sistema</string>
+    <string name="failure_changed">o arquivo mudou durante a cópia</string>
+    <string name="failure_verify">a cópia não ficou igual; a origem foi mantida</string>
+    <string name="failure_not_found">não foi encontrado</string>
+    <string name="failure_access_denied">o Android não permitiu o acesso</string>
+    <string name="failure_unsupported">atalhos e arquivos especiais não são copiados</string>
+    <string name="failure_stopped">cancelado antes de terminar</string>
+    <string name="failure_time_limit">o Android encerrou o tempo permitido em segundo plano</string>
+    <string name="failure_other">falhou; o original foi mantido</string>
+    <string name="interrupted_title">Operação interrompida</string>
+    <string name="interrupted_text">O Nexo foi encerrado durante uma operação. As cópias incompletas foram removidas. Confira a origem e o destino e repita o que faltou.</string>
 </resources>

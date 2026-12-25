@@ -3,6 +3,7 @@ package com.joaobueno13.nexo.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.joaobueno13.nexo.data.TrashRepository
+import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.TrashItem
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
@@ -13,7 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class TrashOutcome { RESTORED, DELETED, RESTORE_FAILED, DELETE_FAILED }
+enum class TrashOutcome { RESTORED, RESTORE_FAILED }
 
 data class TrashNotice(val outcome: TrashOutcome, val names: List<String>)
 
@@ -28,6 +29,7 @@ data class TrashState(
 
 class TrashViewModel(
     private val trash: TrashRepository,
+    private val enqueue: (Operation) -> Unit,
     private val volumeRoots: suspend () -> List<Path>,
 ) : ViewModel() {
     private val _state = MutableStateFlow(TrashState())
@@ -47,17 +49,7 @@ class TrashViewModel(
         }
     }
 
-    fun delete(items: List<TrashItem>) = runOperation {
-        val failed = items.filter { item ->
-            try {
-                trash.delete(item)
-                false
-            } catch (_: IOException) {
-                true
-            }
-        }
-        if (failed.isEmpty()) notice(TrashOutcome.DELETED, items) else notice(TrashOutcome.DELETE_FAILED, failed)
-    }
+    fun delete(items: List<TrashItem>) = enqueue(Operation.Delete(items))
 
     fun dismissConflict() = _state.update { it.copy(conflict = null) }
 

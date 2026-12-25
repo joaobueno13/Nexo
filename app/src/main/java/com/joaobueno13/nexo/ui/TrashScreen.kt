@@ -39,10 +39,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.joaobueno13.nexo.R
 import com.joaobueno13.nexo.domain.TrashItem
+import com.joaobueno13.nexo.operations.OperationQueue
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TrashScreen(viewModel: TrashViewModel, onClose: () -> Unit) {
+fun TrashScreen(viewModel: TrashViewModel, queue: OperationQueue, onClose: () -> Unit) {
+    val operations by queue.state.collectAsState()
     val state by viewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var chosen by remember { mutableStateOf<TrashItem?>(null) }
@@ -107,6 +109,9 @@ fun TrashScreen(viewModel: TrashViewModel, onClose: () -> Unit) {
                 )
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
+        },
+        bottomBar = {
+            if (operations.running != null) BottomPanel { OperationRow(operations, queue::stopCurrent) }
         },
         snackbarHost = { SnackbarHost(snackbar) },
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -184,20 +189,11 @@ private fun ItemDialog(
 @Composable
 private fun Notice(notice: TrashNotice?, snackbar: SnackbarHostState, onDismiss: () -> Unit) {
     if (notice == null) return
-    val failure = when (notice.outcome) {
-        TrashOutcome.RESTORE_FAILED -> R.string.restore_failed
-        TrashOutcome.DELETE_FAILED -> R.string.delete_failed
-        TrashOutcome.RESTORED, TrashOutcome.DELETED -> null
-    }
-    if (failure != null) {
-        FailureDialog(stringResource(failure), message = null, notice.names, onDismiss)
+    if (notice.outcome == TrashOutcome.RESTORE_FAILED) {
+        FailureDialog(stringResource(R.string.restore_failed), message = null, notice.names, onDismiss)
         return
     }
-    val text = if (notice.outcome == TrashOutcome.RESTORED) {
-        stringResource(R.string.restored, notice.names.joinToString())
-    } else {
-        stringResource(R.string.deleted_forever)
-    }
+    val text = stringResource(R.string.restored, notice.names.joinToString())
     LaunchedEffect(notice) {
         snackbar.showSnackbar(text)
         onDismiss()

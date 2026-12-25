@@ -16,7 +16,6 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.BasicFileAttributes
-import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -35,9 +34,12 @@ interface TrashRepository {
     @Throws(IOException::class)
     suspend fun restore(item: TrashItem, keepBoth: Boolean = false)
 
-    /** Exclusão definitiva. Em caso de falha, o que sobrar continua na lixeira. */
+    /**
+     * Exclusão definitiva. Em caso de falha, o que sobrar continua na lixeira.
+     * [checkStopped] é chamado a cada arquivo e pode lançar uma exceção para parar.
+     */
     @Throws(IOException::class)
-    suspend fun delete(item: TrashItem)
+    suspend fun delete(item: TrashItem, checkStopped: () -> Unit = {})
 }
 
 // Uma operação por vez, mesmo com mais de uma instância: list() limpa entradas incompletas.
@@ -159,18 +161,19 @@ class LocalTrashRepository : TrashRepository {
         removeEmptyEntry(item.entry)
     }
 
-    override suspend fun delete(item: TrashItem): Unit = locked {
-        deleteTree(item.content, coroutineContext)
+    override suspend fun delete(item: TrashItem, checkStopped: () -> Unit): Unit = locked {
+        // Pode já ter sido excluído por um pedido anterior na fila.
+        if (Files.exists(item.content, NOFOLLOW_LINKS)) deleteTree(item.content, checkStopped)
         removeEmptyEntry(item.entry)
     }
 
     /** walkFileTree não segue links: apaga o link, nunca o destino. */
-    private fun deleteTree(root: Path, context: CoroutineContext) {
+    private fun deleteTree(root: Path, checkStopped: () -> Unit) {
         Files.walkFileTree(
             root,
             object : SimpleFileVisitor<Path>() {
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    context.ensureActive()
+                    checkStopped()
                     Files.delete(file)
                     return FileVisitResult.CONTINUE
                 }

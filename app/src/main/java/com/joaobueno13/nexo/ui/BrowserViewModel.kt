@@ -4,8 +4,12 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.joaobueno13.nexo.data.FileRepository
+import com.joaobueno13.nexo.data.TransferRepository
 import com.joaobueno13.nexo.data.TrashRepository
+import com.joaobueno13.nexo.domain.Conflict
+import com.joaobueno13.nexo.domain.ConflictChoice
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.TrashItem
 import com.joaobueno13.nexo.domain.Volume
 import com.joaobueno13.nexo.domain.containing
@@ -57,6 +61,15 @@ data class NameDialog(val request: NameRequest, val error: NameError? = null)
 /** Resultado de excluir ou desfazer, para informar o que foi e o que não foi concluído. */
 data class TrashReport(val trashed: List<TrashItem>, val failed: List<String>)
 
+/** Itens à espera de um destino. */
+data class Clipboard(val paths: List<Path>, val move: Boolean)
+
+/** Conflitos ainda sem decisão; a operação só começa quando não houver mais nenhum. */
+data class ConflictPrompt(val operation: Operation.Transfer, val conflicts: List<Conflict>) {
+    val current get() = conflicts.first()
+    val remaining get() = conflicts.size
+}
+
 data class BrowserState(
     val tabs: List<TabState>,
     val activeTab: Int,
@@ -64,6 +77,8 @@ data class BrowserState(
     val nameDialog: NameDialog? = null,
     val report: TrashReport? = null,
     val busy: Boolean = false,
+    val clipboard: Clipboard? = null,
+    val conflict: ConflictPrompt? = null,
 ) {
     val active: TabState get() = tabs[activeTab]
 }
@@ -71,6 +86,8 @@ data class BrowserState(
 class BrowserViewModel(
     private val repository: FileRepository,
     private val trash: TrashRepository,
+    private val transfers: TransferRepository,
+    private val enqueue: (Operation) -> Unit,
     private val internalStorage: Volume,
     private val removableVolumes: suspend () -> List<Volume>,
 ) : ViewModel() {
@@ -175,6 +192,45 @@ class BrowserViewModel(
             val result = trash.trash(paths, volume.root)
             showReport(result.moved, result.failed.map { it.fileName.toString() })
         }
+    }
+
+    fun copySelection(move: Boolean) {
+        val paths = _state.value.active.selection.toList()
+        if (paths.isEmpty()) return
+        _state.update { it.copy(clipboard = Clipboard(paths, move)) }
+        clearSelection()
+    }
+
+    fun clearClipboard() = _state.update { it.copy(clipboard = null) }
+
+    fun paste() {
+        val state = _state.value
+        val clipboard = state.clipboard ?: return
+        val operation = Operation.Transfer(
+            sources = clipboard.paths,
+            targetFolder = state.active.folder,
+            move = clipboard.move,
+            volumeRoots = state.volumes.map { it.root },
+        )
+        runOperation {
+            startOrAsk(ConflictPrompt(operation, transfers.findConflicts(clipboard.paths, operation.targetFolder)))
+        }
+    }
+
+    fun resolveConflict(choice: ConflictChoice, toAll: Boolean) {
+        val prompt = _state.value.conflict ?: return
+        val decided = if (toAll) prompt.conflicts else prompt.conflicts.take(1)
+        val choices = prompt.operation.choices + decided.associate { it.source.path to choice }
+        startOrAsk(ConflictPrompt(prompt.operation.copy(choices = choices), prompt.conflicts.drop(decided.size)))
+    }
+
+    /** Desiste de colar aqui; os itens continuam à espera de um destino. */
+    fun cancelConflicts() = _state.update { it.copy(conflict = null) }
+
+    private fun startOrAsk(prompt: ConflictPrompt) {
+        if (prompt.conflicts.isNotEmpty()) return _state.update { it.copy(conflict = prompt) }
+        _state.update { it.copy(conflict = null, clipboard = null) }
+        enqueue(prompt.operation)
     }
 
     fun undoTrash() {
