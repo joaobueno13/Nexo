@@ -28,6 +28,11 @@ android {
     }
 }
 
+androidComponents {
+    // O APK de teste é enviado pelo chat, que aceita até 30 MB.
+    onVariants(selector().withBuildType("debug")) { it.packaging.dex.useLegacyPackaging.set(true) }
+}
+
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
