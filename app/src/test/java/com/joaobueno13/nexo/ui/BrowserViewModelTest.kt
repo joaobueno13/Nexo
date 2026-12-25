@@ -1,10 +1,14 @@
 package com.joaobueno13.nexo.ui
 
 import com.joaobueno13.nexo.data.FileRepository
+import com.joaobueno13.nexo.data.TrashRepository
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.TrashItem
+import com.joaobueno13.nexo.domain.TrashResult
 import com.joaobueno13.nexo.domain.Volume
 import java.io.IOException
 import java.nio.file.AccessDeniedException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -16,6 +20,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -30,6 +36,30 @@ class BrowserViewModelTest {
     private val camera = photos.resolve("camera")
 
     private val listed = mutableListOf<Path>()
+    private val changes = mutableListOf<String>()
+    private var changeError: IOException? = null
+    private val trash = FakeTrash()
+
+    private fun change(description: String) {
+        changeError?.let { throw it }
+        changes.add(description)
+    }
+
+    private class FakeTrash : TrashRepository {
+        var failing = emptySet<Path>()
+        val restored = mutableListOf<Path>()
+
+        override suspend fun trash(paths: List<Path>, volumeRoot: Path): TrashResult {
+            val (failed, moved) = paths.partition { it in failing }
+            return TrashResult(moved.map { TrashItem(it, it, it, false, 0, 0) }, failed)
+        }
+        override suspend fun list(volumeRoots: List<Path>) = emptyList<TrashItem>()
+        override suspend fun restore(item: TrashItem, keepBoth: Boolean) {
+            if (item.origin in failing) throw IOException("x")
+            restored.add(item.origin)
+        }
+        override suspend fun delete(item: TrashItem) = Unit
+    }
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -46,7 +76,11 @@ class BrowserViewModelTest {
                 listed += listOf(folder)
                 return list(folder)
             }
+            override suspend fun createFolder(parent: Path, name: String) = change("pasta $name")
+            override suspend fun createFile(parent: Path, name: String) = change("arquivo $name")
+            override suspend fun rename(path: Path, newName: String) = change("${path.fileName} > $newName")
         },
+        trash,
         internal,
         removable,
     )
@@ -146,5 +180,90 @@ class BrowserViewModelTest {
             vm.refresh()
             assertEquals(FolderContent.Failed(expected), vm.active.content)
         }
+    }
+
+    private val a = root.resolve("a")
+    private val b = root.resolve("b")
+
+    @Test
+    fun `selecao e por aba e voltar a cancela antes do historico`() {
+        val vm = viewModel { listOf(item(it.resolve("a"))) }
+        vm.open(photos)
+        vm.toggleSelection(photos.resolve("a"))
+        vm.selectTab(1)
+        assertTrue(vm.active.selection.isEmpty())
+        vm.selectTab(0)
+        assertEquals(setOf(photos.resolve("a")), vm.active.selection)
+
+        vm.goBack()
+        assertTrue(vm.active.selection.isEmpty())
+        assertEquals(photos, vm.active.folder)
+    }
+
+    @Test
+    fun `item que sumiu sai da selecao`() {
+        var items = listOf(item(a), item(b))
+        val vm = viewModel { items }
+        vm.refresh()
+        vm.toggleSelection(a)
+        vm.toggleSelection(b)
+        items = listOf(item(b))
+        vm.refresh()
+        assertEquals(setOf(b), vm.active.selection)
+    }
+
+    @Test
+    fun `nome invalido nao chega ao repositorio e erros mantem o dialogo`() {
+        val vm = viewModel()
+        vm.askNewName(isFolder = true)
+        vm.confirmName("a/b")
+        assertEquals(NameError.INVALID, vm.state.value.nameDialog?.error)
+        assertTrue(changes.isEmpty())
+
+        changeError = FileAlreadyExistsException("x")
+        vm.confirmName("nova")
+        assertEquals(NameError.EXISTS, vm.state.value.nameDialog?.error)
+
+        changeError = null
+        vm.confirmName(" nova ")
+        assertEquals(listOf("pasta nova"), changes)
+        assertNull(vm.state.value.nameDialog)
+        assertFalse(vm.state.value.busy)
+    }
+
+    @Test
+    fun `renomeia o unico item selecionado`() {
+        val vm = viewModel { listOf(item(a), item(b)) }
+        vm.refresh()
+        vm.toggleSelection(a)
+        vm.askRename()
+        vm.confirmName("c")
+        assertEquals(listOf("a > c"), changes)
+    }
+
+    @Test
+    fun `excluir informa falhas e desfazer restaura so o que foi movido`() {
+        val vm = viewModel { listOf(item(a), item(b)) }
+        vm.refresh()
+        vm.toggleSelection(a)
+        vm.toggleSelection(b)
+        trash.failing = setOf(b)
+        vm.trashSelection()
+        assertEquals(listOf("b"), vm.state.value.report?.failed)
+
+        vm.undoTrash()
+        assertEquals(listOf(a), trash.restored)
+        assertNull(vm.state.value.report)
+    }
+
+    @Test
+    fun `nao renomeia pasta do sistema`() {
+        val android = root.resolve("Android")
+        val vm = viewModel { listOf(item(android)) }
+        vm.refresh()
+        vm.toggleSelection(android)
+        vm.askRename()
+        assertNull(vm.state.value.nameDialog)
+        assertEquals(listOf("Android"), vm.state.value.report?.failed)
     }
 }

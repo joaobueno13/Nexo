@@ -18,16 +18,20 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.joaobueno13.nexo.data.LocalFileRepository
+import com.joaobueno13.nexo.data.LocalTrashRepository
 import com.joaobueno13.nexo.data.removableVolumes
 import com.joaobueno13.nexo.domain.Volume
 import com.joaobueno13.nexo.ui.BrowserScreen
 import com.joaobueno13.nexo.ui.BrowserViewModel
 import com.joaobueno13.nexo.ui.PermissionScreen
+import com.joaobueno13.nexo.ui.TrashScreen
+import com.joaobueno13.nexo.ui.TrashViewModel
 
 class MainActivity : ComponentActivity() {
     private var hasFileAccess by mutableStateOf(false)
@@ -38,6 +42,7 @@ class MainActivity : ComponentActivity() {
                 val context = applicationContext
                 BrowserViewModel(
                     LocalFileRepository(),
+                    LocalTrashRepository(),
                     Volume(
                         Environment.getExternalStorageDirectory().toPath(),
                         context.getString(R.string.internal_storage),
@@ -48,16 +53,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val trash: TrashViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                val context = applicationContext
+                TrashViewModel(LocalTrashRepository()) {
+                    listOf(Environment.getExternalStorageDirectory().toPath()) +
+                        removableVolumes(context).map { it.root }
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
-                    if (hasFileAccess) {
-                        BrowserScreen(browser)
-                    } else {
-                        PermissionScreen(::openFileAccessSettings)
+                    var showTrash by rememberSaveable { mutableStateOf(false) }
+                    when {
+                        !hasFileAccess -> PermissionScreen(::openFileAccessSettings)
+                        showTrash -> TrashScreen(trash) {
+                            showTrash = false
+                            browser.refresh()
+                        }
+                        else -> BrowserScreen(browser, onOpenTrash = { showTrash = true })
                     }
                 }
             }

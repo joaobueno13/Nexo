@@ -1,5 +1,6 @@
 package com.joaobueno13.nexo.data
 
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import kotlinx.coroutines.runBlocking
@@ -30,7 +31,7 @@ class LocalFileRepositoryTest {
     }
 
     @Test
-    fun `informa tamanho, data e tipo`() {
+    fun `informa tamanho data e tipo`() {
         val file = temp.newFile("a.txt").apply {
             writeText("12345")
             setLastModified(1_700_000_000_000)
@@ -69,5 +70,53 @@ class LocalFileRepositoryTest {
 
         assertEquals(10_000, names.size)
         assertEquals(names.sorted(), names)
+    }
+
+    @Test
+    fun `criar nunca substitui`() {
+        val file = temp.newFile("a.txt").apply { writeText("x") }
+        val root = temp.root.toPath()
+        for (create in listOf(repository::createFile, repository::createFolder)) {
+            assertThrows(FileAlreadyExistsException::class.java) { runBlocking { create(root, "a.txt") } }
+        }
+        assertEquals("x", file.readText())
+
+        runBlocking {
+            repository.createFile(root, "b.txt")
+            repository.createFolder(root, "pasta")
+        }
+        assertEquals(listOf("pasta", "a.txt", "b.txt"), list().map { it.name })
+    }
+
+    @Test
+    fun `renomear preserva o conteudo e nunca substitui`() {
+        val a = temp.newFile("a.txt").apply { writeText("a") }
+        val b = temp.newFile("b.txt").apply { writeText("b") }
+        assertThrows(FileAlreadyExistsException::class.java) {
+            runBlocking { repository.rename(a.toPath(), "b.txt") }
+        }
+        assertEquals("a", a.readText())
+        assertEquals("b", b.readText())
+
+        runBlocking { repository.rename(a.toPath(), "c.txt") }
+        assertEquals(listOf("b.txt", "c.txt"), list().map { it.name })
+        assertEquals("a", temp.root.resolve("c.txt").readText())
+    }
+
+    @Test
+    fun `renomear troca so maiusculas`() {
+        val file = temp.newFile("foto.txt").apply { writeText("x") }
+        runBlocking { repository.rename(file.toPath(), "Foto.txt") }
+        assertEquals(listOf("Foto.txt"), list().map { it.name })
+        assertEquals("x", temp.root.resolve("Foto.txt").readText())
+    }
+
+    @Test
+    fun `recusa nome que escapa da pasta`() {
+        val file = temp.newFile("a.txt")
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.rename(file.toPath(), "../a.txt") }
+        }
+        assertTrue(file.exists())
     }
 }

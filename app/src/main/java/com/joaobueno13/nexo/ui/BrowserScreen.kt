@@ -1,18 +1,22 @@
 package com.joaobueno13.nexo.ui
 
+import android.content.Context
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -26,11 +30,19 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -46,9 +58,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,10 +74,14 @@ import com.joaobueno13.nexo.domain.breadcrumbs
 import java.nio.file.Path
 
 @Composable
-fun BrowserScreen(viewModel: BrowserViewModel) {
+fun BrowserScreen(viewModel: BrowserViewModel, onOpenTrash: () -> Unit) {
     val state by viewModel.state.collectAsState()
     val tab = state.active
-    BackHandler(enabled = tab.history.isNotEmpty(), onBack = viewModel::goBack)
+    val selecting = tab.selection.isNotEmpty()
+    val snackbar = remember { SnackbarHostState() }
+    BackHandler(enabled = selecting || tab.history.isNotEmpty(), onBack = viewModel::goBack)
+    ReportSnackbar(state.report, snackbar, viewModel)
+    state.nameDialog?.let { NameDialog(it, state.busy, viewModel::confirmName, viewModel::dismissNameDialog) }
 
     Scaffold(
         topBar = {
@@ -75,10 +93,26 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                     ),
                 ) {
                     BrowserTabs(state, viewModel::selectTab)
-                    key(state.activeTab) { Breadcrumbs(tab.folder, state.volumes, viewModel::open) }
+                    if (selecting) {
+                        SelectionBar(tab.selection.size, enabled = !state.busy, viewModel)
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                key(state.activeTab) {
+                                    Breadcrumbs(tab.folder, state.volumes, viewModel::open)
+                                }
+                            }
+                            IconAction(R.drawable.ic_delete, R.string.trash, onClick = onOpenTrash)
+                        }
+                    }
+                    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
         },
+        floatingActionButton = {
+            if (!selecting && tab.content is FolderContent.Loaded) CreateButton(viewModel::askNewName)
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
         when (val content = tab.content) {
@@ -92,7 +126,14 @@ fun BrowserScreen(viewModel: BrowserViewModel) {
                     Message(padding, R.string.empty_folder)
                 } else {
                     key(tab.visit) {
-                        FileList(content.items, tab.visit.scroll, padding, viewModel::open)
+                        FileList(
+                            content.items,
+                            tab.selection,
+                            tab.visit.scroll,
+                            padding,
+                            onOpenFolder = viewModel::open,
+                            onToggle = viewModel::toggleSelection,
+                        )
                     }
                 }
         }
@@ -199,26 +240,36 @@ private val FolderError.message: Int
 @Composable
 private fun FileList(
     items: List<FileItem>,
+    selection: Set<Path>,
     scroll: LazyListState,
     padding: PaddingValues,
     onOpenFolder: (Path) -> Unit,
+    onToggle: (Path) -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = padding) {
         items(items, key = { it.name }, contentType = { it.isDirectory }) { item ->
-            FileRow(item, onOpenFolder)
+            FileRow(
+                item,
+                selected = item.path in selection,
+                onClick = {
+                    if (selection.isNotEmpty()) {
+                        onToggle(item.path)
+                    } else if (item.isDirectory) {
+                        onOpenFolder(item.path)
+                    }
+                },
+                onLongClick = { onToggle(item.path) },
+            )
         }
+        // Espaço para o último item não ficar atrás do botão de criar.
+        item(contentType = "espaço") { Spacer(Modifier.height(88.dp)) }
     }
 }
 
 @Composable
-private fun FileRow(item: FileItem, onOpenFolder: (Path) -> Unit) {
+private fun FileRow(item: FileItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val context = LocalContext.current
-    val date = DateUtils.formatDateTime(
-        context,
-        item.modifiedMillis,
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or
-            DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL,
-    )
+    val date = formatDate(context, item.modifiedMillis)
     ListItem(
         headlineContent = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
@@ -236,24 +287,114 @@ private fun FileRow(item: FileItem, onOpenFolder: (Path) -> Unit) {
         },
         leadingContent = {
             Icon(
-                painterResource(if (item.isDirectory) R.drawable.ic_folder else R.drawable.ic_file),
+                painterResource(
+                    when {
+                        selected -> R.drawable.ic_check
+                        item.isDirectory -> R.drawable.ic_folder
+                        else -> R.drawable.ic_file
+                    },
+                ),
                 contentDescription = stringResource(if (item.isDirectory) R.string.folder else R.string.file),
-                tint = if (item.isDirectory) {
+                tint = if (selected || item.isDirectory) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
         },
-        modifier = if (item.isDirectory) Modifier.clickable { onOpenFolder(item.path) } else Modifier,
+        colors = ListItemDefaults.colors(
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+        ),
+        modifier = Modifier
+            .semantics { this.selected = selected }
+            .combinedClickable(
+                onLongClickLabel = stringResource(R.string.select),
+                onLongClick = onLongClick,
+                onClick = onClick,
+            ),
     )
 }
 
 @Composable
-private fun Message(padding: PaddingValues, text: Int) =
+internal fun Message(padding: PaddingValues, text: Int) =
     Centered(padding) { Text(stringResource(text), Modifier.padding(24.dp)) }
 
 @Composable
-private fun Centered(padding: PaddingValues, content: @Composable () -> Unit) {
+internal fun Centered(padding: PaddingValues, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { content() }
+}
+
+internal fun formatDate(context: Context, millis: Long): String = DateUtils.formatDateTime(
+    context,
+    millis,
+    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or
+        DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL,
+)
+
+@Composable
+internal fun IconAction(icon: Int, label: Int, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick, enabled = enabled) {
+        Icon(painterResource(icon), contentDescription = stringResource(label))
+    }
+}
+
+@Composable
+private fun SelectionBar(count: Int, enabled: Boolean, viewModel: BrowserViewModel) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconAction(R.drawable.ic_close, R.string.clear_selection, onClick = viewModel::clearSelection)
+        Text(
+            pluralStringResource(R.plurals.selected, count, count),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (count == 1) IconAction(R.drawable.ic_edit, R.string.rename, enabled, viewModel::askRename)
+        IconAction(R.drawable.ic_delete, R.string.move_to_trash, enabled, viewModel::trashSelection)
+    }
+}
+
+@Composable
+private fun CreateButton(onCreate: (isFolder: Boolean) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        FloatingActionButton(onClick = { expanded = true }) {
+            Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.create))
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            for ((label, isFolder) in listOf(R.string.new_folder to true, R.string.new_file to false)) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    onClick = {
+                        expanded = false
+                        onCreate(isFolder)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Sucesso vira um aviso breve com "Desfazer"; falhas ficam na tela até serem lidas. */
+@Composable
+private fun ReportSnackbar(report: TrashReport?, snackbar: SnackbarHostState, viewModel: BrowserViewModel) {
+    if (report == null) return
+    val moved = pluralStringResource(R.plurals.moved_to_trash, report.trashed.size, report.trashed.size)
+    val undo = stringResource(R.string.undo)
+    if (report.failed.isEmpty()) {
+        LaunchedEffect(report) {
+            val result = snackbar.showSnackbar(moved, undo, duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) viewModel.undoTrash() else viewModel.dismissReport()
+        }
+    } else {
+        FailureDialog(
+            title = stringResource(R.string.not_completed),
+            message = if (report.trashed.isEmpty()) null else moved,
+            names = report.failed,
+            onDismiss = viewModel::dismissReport,
+            onUndo = if (report.trashed.isEmpty()) null else viewModel::undoTrash,
+        )
+    }
 }

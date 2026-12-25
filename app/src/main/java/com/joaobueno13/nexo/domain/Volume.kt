@@ -18,3 +18,13 @@ fun breadcrumbs(folder: Path, volumes: List<Volume>): List<Crumb> {
         .toList()
     return listOf(Crumb(volume.name, volume.root)) + subfolders.asReversed()
 }
+
+private val systemFolders = setOf("android", "android/data", "android/media", "android/obb")
+
+/**
+ * Pastas em que os outros apps guardam dados; excluí-las ou renomeá-las quebraria esses apps.
+ * O conteúdo delas não é bloqueado. O armazenamento não diferencia maiúsculas.
+ */
+fun isSystemFolder(path: Path, volumeRoot: Path): Boolean =
+    path.startsWith(volumeRoot) &&
+        volumeRoot.relativize(path).joinToString("/").lowercase() in systemFolders

@@ -1,8 +1,10 @@
 package com.joaobueno13.nexo.data
 
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.isValidName
 import java.io.IOException
 import java.nio.file.DirectoryIteratorException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -18,6 +20,16 @@ interface FileRepository {
     /** Itens não ocultos: pastas primeiro, depois arquivos, em ordem alfabética. */
     @Throws(IOException::class)
     suspend fun list(folder: Path): List<FileItem>
+
+    /** As operações abaixo lançam [FileAlreadyExistsException] se o nome estiver ocupado. */
+    @Throws(IOException::class)
+    suspend fun createFolder(parent: Path, name: String)
+
+    @Throws(IOException::class)
+    suspend fun createFile(parent: Path, name: String)
+
+    @Throws(IOException::class)
+    suspend fun rename(path: Path, newName: String)
 }
 
 class LocalFileRepository : FileRepository {
@@ -54,6 +66,45 @@ class LocalFileRepository : FileRepository {
                 .thenBy(collator) { it.name }
                 .thenBy { it.name },
         )
+    }
+
+    override suspend fun createFolder(parent: Path, name: String) {
+        require(isValidName(name))
+        withContext(Dispatchers.IO) { Files.createDirectory(parent.resolve(name)) }
+    }
+
+    override suspend fun createFile(parent: Path, name: String) {
+        require(isValidName(name))
+        withContext(Dispatchers.IO) { Files.createFile(parent.resolve(name)) }
+    }
+
+    override suspend fun rename(path: Path, newName: String) {
+        require(isValidName(newName))
+        if (newName == path.fileName.toString()) return
+        withContext(Dispatchers.IO) {
+            val target = path.resolveSibling(newName)
+            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(path, target)) {
+                renameCase(path, target)
+            } else {
+                // Sem REPLACE_EXISTING: nunca sobrescreve.
+                Files.move(path, target)
+            }
+        }
+    }
+
+    /**
+     * "foto" para "Foto": o armazenamento não diferencia maiúsculas e ignoraria a troca direta.
+     * O nome provisório é visível, para o arquivo ser achado se o app for encerrado no meio.
+     */
+    private fun renameCase(path: Path, target: Path) {
+        val temporary = path.resolveSibling("${path.fileName} (renomeando)")
+        Files.move(path, temporary)
+        try {
+            Files.move(temporary, target)
+        } catch (e: IOException) {
+            Files.move(temporary, path)
+            throw e
+        }
     }
 
     private fun readItem(path: Path): FileItem? = readAttributes(path)?.let { attributes ->

@@ -17,4 +17,52 @@
     <string name="error_volume_removed">O cartão SD foi removido</string>
     <string name="choose_storage">Escolher armazenamento</string>
     <string name="error_other">Não foi possível ler esta pasta</string>
+
+    <string name="cancel">Cancelar</string>
+    <string name="ok">OK</string>
+    <string name="select">Selecionar</string>
+    <string name="clear_selection">Cancelar seleção</string>
+    <plurals name="selected">
+        <item quantity="one">%d selecionado</item>
+        <item quantity="other">%d selecionados</item>
+    </plurals>
+
+    <string name="create">Criar</string>
+    <string name="new_folder">Nova pasta</string>
+    <string name="new_file">Novo arquivo de texto</string>
+    <string name="rename">Renomear</string>
+    <string name="name">Nome</string>
+    <string name="name_invalid">Nome inválido. Não use / \\ : * ? &quot; &lt; &gt; | nem termine com ponto</string>
+    <string name="name_exists">Já existe um item com esse nome</string>
+    <string name="name_failed">Não foi possível concluir. Nada foi alterado</string>
+    <string name="name_hidden">Nomes que começam com ponto ficam ocultos</string>
+    <string name="default_file_name" translatable="false">.txt</string>
+
+    <string name="trash">Lixeira</string>
+    <string name="move_to_trash">Mover para a lixeira</string>
+    <plurals name="moved_to_trash">
+        <item quantity="one">%d item movido para a lixeira</item>
+        <item quantity="other">%d itens movidos para a lixeira</item>
+    </plurals>
+    <string name="undo">Desfazer</string>
+    <string name="not_completed">Não foi possível alterar (pastas do sistema são protegidas):</string>
+
+    <string name="trash_empty">Lixeira vazia</string>
+    <string name="empty_trash">Esvaziar</string>
+    <string name="back">Voltar</string>
+    <string name="trash_details">De: %1$s\nExcluído em %2$s</string>
+    <string name="restore">Restaurar</string>
+    <string name="restored">Restaurado: %1$s</string>
+    <string name="restore_failed">Não foi possível restaurar. O item continua na lixeira:</string>
+    <string name="restore_conflict_title">Já existe um item com esse nome</string>
+    <string name="restore_conflict_text">“%1$s” já existe na pasta de origem. Restaurar com outro nome e manter ambos?</string>
+    <string name="keep_both">Manter ambos</string>
+    <string name="delete_forever">Excluir de vez</string>
+    <plurals name="delete_forever_title">
+        <item quantity="one">Excluir %d item de vez?</item>
+        <item quantity="other">Excluir %d itens de vez?</item>
+    </plurals>
+    <string name="delete_forever_text">Esta ação não pode ser desfeita.</string>
+    <string name="deleted_forever">Exclusão concluída</string>
+    <string name="delete_failed">Não foi possível excluir por completo. O que restou continua na lixeira:</string>
 </resources>
