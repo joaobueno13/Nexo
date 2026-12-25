@@ -8,6 +8,9 @@ activityCompose = "1.13.1"
 coroutines = "1.9.0"
 junit = "4.13.2"
 zip4j = "2.12.0"
+commonsCompress = "1.28.0"
+xz = "1.13"
+junrar = "8.1.2"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -15,6 +18,9 @@ compose-material3 = { module = "androidx.compose.material3:material3" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 junit = { module = "junit:junit", version.ref = "junit" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
+xz = { module = "org.tukaani:xz", version.ref = "xz" }
+junrar = { module = "com.github.junrar:junrar", version.ref = "junrar" }
 zip4j = { module = "net.lingala.zip4j:zip4j", version.ref = "zip4j" }
 
 [plugins]

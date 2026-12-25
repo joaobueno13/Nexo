@@ -352,8 +352,15 @@ class BrowserViewModelTest {
         assertTrue(queued.isEmpty())
 
         vm.confirmName("novo", "segredo")
+        vm.toggleSelection(root.resolve("a.txt"))
+        vm.askCompress()
+        vm.confirmName("fotos", archiveExtension = ".tar.gz")
+        val sources = listOf(root.resolve("a.txt"))
         assertEquals(
-            listOf(Operation.Compress(listOf(root.resolve("a.txt")), root.resolve("novo.zip"), "segredo")),
+            listOf(
+                Operation.Compress(sources, root.resolve("novo.zip"), "segredo"),
+                Operation.Compress(sources, root.resolve("fotos.tar.gz"), null),
+            ),
             queued,
         )
         assertNull(vm.state.value.nameDialog)
@@ -364,7 +371,7 @@ class BrowserViewModelTest {
     fun `zip com senha so entra na fila com a senha certa`() {
         val vm = viewModel()
         val zip = item(root.resolve("a.zip"))
-        archiveInfo = ArchiveInfo(1, 1, encrypted = true)
+        archiveInfo = ArchiveInfo(contents = null, encrypted = true)
         vm.openFile(zip)
         vm.confirmExtract("errada")
         assertEquals(FailureReason.WRONG_PASSWORD, vm.state.value.extract?.error)

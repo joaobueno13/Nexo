@@ -3,11 +3,14 @@ package com.joaobueno13.nexo.ui
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,24 +38,27 @@ import com.joaobueno13.nexo.R
 internal fun NameDialog(
     dialog: NameDialog,
     busy: Boolean,
-    onConfirm: (name: String, password: String) -> Unit,
+    onConfirm: (name: String, password: String, archiveExtension: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val request = dialog.request
     val initial = when (request) {
         is NameRequest.Create -> if (request.isFolder) "" else stringResource(R.string.default_file_name)
         is NameRequest.Rename -> request.item.name
-        is NameRequest.Compress -> "${request.suggestion}.zip"
+        is NameRequest.Compress -> request.suggestion
     }
     var value by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         // Deixa a extensão fora do trecho marcado, para não ser trocada por engano.
         val dot = initial.lastIndexOf('.')
-        val isFolder = request is NameRequest.Rename && request.item.isDirectory
-        val end = if (isFolder || dot < 0 || (dot == 0 && request is NameRequest.Rename)) initial.length else dot
+        val isWhole = request is NameRequest.Compress || (request is NameRequest.Rename && request.item.isDirectory)
+        val end = if (isWhole || dot < 0 || (dot == 0 && request is NameRequest.Rename)) initial.length else dot
         mutableStateOf(TextFieldValue(initial, TextRange(0, end)))
     }
     // Fora do rememberSaveable: a senha não deve ir para o estado guardado pelo Android.
     var password by remember { mutableStateOf("") }
+    var extension by rememberSaveable { mutableStateOf(ARCHIVE_EXTENSIONS.first()) }
+    val acceptsPassword = extension == ".zip"
+    val confirm = { onConfirm(value.text, if (acceptsPassword) password else "", extension) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -79,25 +85,37 @@ internal fun NameDialog(
                     label = { Text(stringResource(R.string.name)) },
                     supportingText = hint?.let { { Text(stringResource(it)) } },
                     isError = dialog.error != null,
+                    suffix = if (request is NameRequest.Compress) ({ Text(extension) }) else null,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onConfirm(value.text, password) }),
+                    keyboardActions = KeyboardActions(onDone = { confirm() }),
                 )
                 if (request is NameRequest.Compress) {
-                    PasswordField(
-                        password,
-                        R.string.password_optional,
-                        if (password.isEmpty()) null else R.string.password_warning,
-                        onChange = { password = it },
-                        onDone = { onConfirm(value.text, password) },
-                    )
+                    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ARCHIVE_EXTENSIONS.forEach {
+                            FilterChip(it == extension, { extension = it }, { Text(it.drop(1).uppercase()) })
+                        }
+                    }
+                    if (acceptsPassword) {
+                        PasswordField(
+                            password,
+                            R.string.password_optional,
+                            if (password.isEmpty()) null else R.string.password_warning,
+                            onChange = { password = it },
+                            onDone = confirm,
+                        )
+                    } else {
+                        Text(stringResource(R.string.password_zip_only))
+                    }
                 }
             }
         },
-        confirmButton = { DialogButton(R.string.ok, enabled = !busy) { onConfirm(value.text, password) } },
+        confirmButton = { DialogButton(R.string.ok, enabled = !busy, onClick = confirm) },
         dismissButton = { DialogButton(R.string.cancel, onClick = onDismiss) },
     )
 }
+
+private val ARCHIVE_EXTENSIONS = listOf(".zip", ".7z", ".tar.gz")
 
 /** Texto à vista: errar a senha ao criar um ZIP deixaria o conteúdo inacessível. */
 @Composable
@@ -143,8 +161,10 @@ internal fun ExtractDialog(
                 if (info == null) {
                     prompt.error?.let { Text(stringResource(R.string.cannot_open, stringResource(it.message))) }
                 } else {
-                    val size = Formatter.formatShortFileSize(LocalContext.current, info.size)
-                    Text(pluralStringResource(R.plurals.archive_details, info.files, info.files, size))
+                    Text(info.contents?.let {
+                        val size = Formatter.formatShortFileSize(LocalContext.current, it.size)
+                        pluralStringResource(R.plurals.archive_details, it.files, it.files, size)
+                    } ?: stringResource(if (info.encrypted) R.string.contents_encrypted else R.string.contents_unknown))
                     Text(stringResource(R.string.extract_hint))
                     if (info.encrypted) {
                         PasswordField(

@@ -88,8 +88,11 @@
     <string name="password_optional">Senha (opcional)</string>
     <string name="password_warning">Sem a senha não há como recuperar o conteúdo. Os nomes dos arquivos continuam visíveis</string>
     <string name="password_wrong">Senha incorreta</string>
+    <string name="password_zip_only">A opção de senha existe só no ZIP.</string>
     <string name="extract">Extrair</string>
-    <string name="extract_hint">Será criada uma pasta nova ao lado do ZIP. Nada é sobrescrito.</string>
+    <string name="contents_unknown">Quantidade e tamanho só aparecem depois de extrair.</string>
+    <string name="contents_encrypted">A lista de arquivos também está protegida por senha.</string>
+    <string name="extract_hint">Será criada uma pasta nova ao lado do arquivo. Nada é sobrescrito.</string>
     <string name="cannot_open">Não foi possível abrir: %1$s</string>
     <plurals name="archive_details">
         <item quantity="one">%1$d arquivo · %2$s depois de extraído</item>
@@ -163,6 +166,8 @@
     <string name="failure_format">usa um formato que o Nexo ainda não abre</string>
     <string name="failure_wrong_password">senha incorreta ou conteúdo corrompido</string>
     <string name="failure_unsafe_name">recusado: o nome aponta para fora da pasta</string>
+    <string name="failure_missing_part">falta uma das partes. Deixe todas na mesma pasta e abra a primeira</string>
+    <string name="failure_no_memory">exige mais memória do que este aparelho oferece ao app</string>
     <string name="failure_stopped">cancelado antes de terminar</string>
     <string name="failure_time_limit">o Android encerrou o tempo permitido em segundo plano</string>
     <string name="failure_other">falhou; o original foi mantido</string>

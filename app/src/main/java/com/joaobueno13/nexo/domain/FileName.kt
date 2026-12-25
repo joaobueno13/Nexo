@@ -23,7 +23,29 @@ fun safeName(name: String): String {
     return if (clean.endsWith(".") || clean.endsWith(" ")) clean.dropLast(1) + "_" else clean
 }
 
-fun isZip(name: String): Boolean = name.endsWith(".zip", ignoreCase = true)
+/** [extensions] em ordem: ".tar.gz" precisa ser reconhecido antes de ".gz". */
+enum class ArchiveFormat(vararg val extensions: String) {
+    ZIP(".zip"),
+    SEVEN_ZIP(".7z"),
+    RAR(".rar"),
+    TAR(".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz"),
+
+    /** Um arquivo só, comprimido, sem nome nem tamanho guardados. */
+    SINGLE(".gz", ".bz2", ".xz"),
+}
+
+fun archiveFormat(name: String): ArchiveFormat? =
+    ArchiveFormat.entries.firstOrNull { format -> format.extensions.any { name.endsWith(it, ignoreCase = true) } }
+
+/** "fotos.tar.gz" e "fotos.part1.rar" viram "fotos". */
+fun archiveBaseName(name: String): String {
+    val format = archiveFormat(name) ?: return name
+    val base = name.dropLast(format.extensions.first { name.endsWith(it, ignoreCase = true) }.length)
+    val clean = if (format == ArchiveFormat.RAR) base.replace(RAR_PART, "") else base
+    return clean.ifBlank { name }
+}
+
+private val RAR_PART = Regex("""\.part\d+$""", RegexOption.IGNORE_CASE)
 
 /** Fotos, vídeos e afins: comprimir de novo gastaria bateria sem reduzir o tamanho. */
 fun isAlreadyCompressed(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in COMPRESSED

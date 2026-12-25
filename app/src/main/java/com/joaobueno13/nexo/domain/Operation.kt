@@ -37,7 +37,7 @@ sealed interface Operation {
 enum class FailureReason {
     CONFLICT, NO_SPACE, INSIDE_ITSELF, SAME_FOLDER, SYSTEM_FOLDER, CHANGED, VERIFY_FAILED,
     NOT_FOUND, ACCESS_DENIED, UNSUPPORTED, CORRUPT, FORMAT, WRONG_PASSWORD, UNSAFE_NAME,
-    STOPPED, TIME_LIMIT, OTHER,
+    MISSING_PART, NO_MEMORY, STOPPED, TIME_LIMIT, OTHER,
 }
 
 data class Failure(val name: String, val reason: FailureReason)
@@ -45,8 +45,11 @@ data class Failure(val name: String, val reason: FailureReason)
 /** [done] e [skipped] contam os itens escolhidos pelo usuário, não o conteúdo das pastas; na extração, arquivos. */
 data class OperationResult(val done: Int, val skipped: Int, val failures: List<Failure>)
 
-/** [encrypted] se algum arquivo precisa de senha. [size] é o declarado, já descompactado. */
-data class ArchiveInfo(val files: Int, val size: Long, val encrypted: Boolean)
+/** [size] é o declarado, já descompactado. Null se só dá para saber extraindo ou com a senha. */
+data class ArchiveContents(val files: Int, val size: Long)
+
+/** [encrypted] se algum arquivo precisa de senha. */
+data class ArchiveInfo(val contents: ArchiveContents?, val encrypted: Boolean)
 
 /** Bytes; itens numa exclusão. [total] zero significa que ainda não se sabe. */
 data class Progress(val done: Long, val total: Long, val name: String)

@@ -16,10 +16,10 @@ import com.joaobueno13.nexo.domain.FileItem
 import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.TrashItem
 import com.joaobueno13.nexo.domain.Volume
+import com.joaobueno13.nexo.domain.archiveFormat
 import com.joaobueno13.nexo.domain.containing
 import com.joaobueno13.nexo.domain.isSystemFolder
 import com.joaobueno13.nexo.domain.isValidName
-import com.joaobueno13.nexo.domain.isZip
 import java.io.IOException
 import java.nio.file.AccessDeniedException
 import java.nio.file.FileAlreadyExistsException
@@ -78,7 +78,7 @@ data class ConflictPrompt(val operation: Operation.Transfer, val conflicts: List
     val remaining get() = conflicts.size
 }
 
-/** Um ZIP tocado pelo usuário. Sem [info], [error] diz por que não foi possível ler. */
+/** Um arquivo compactado tocado pelo usuário. Sem [info], [error] diz por que não foi possível ler. */
 data class ExtractPrompt(val archive: FileItem, val info: ArchiveInfo?, val error: FailureReason? = null)
 
 data class BrowserState(
@@ -189,10 +189,11 @@ class BrowserViewModel(
 
     fun dismissNameDialog() = _state.update { it.copy(nameDialog = null) }
 
-    fun confirmName(text: String, password: String = "") {
+    /** [archiveExtension] só importa ao compactar, e o nome digitado pode vir sem ela. */
+    fun confirmName(text: String, password: String = "", archiveExtension: String = ".zip") {
         val request = _state.value.nameDialog?.request ?: return
         val typed = text.trim()
-        val name = if (request is NameRequest.Compress && typed.isNotEmpty() && !isZip(typed)) "$typed.zip" else typed
+        val name = if (request is NameRequest.Compress && typed.isNotEmpty()) typed + archiveExtension else typed
         if (!isValidName(name)) return showNameDialog(request, NameError.INVALID)
         runOperation {
             try {
@@ -272,9 +273,9 @@ class BrowserViewModel(
         enqueue(prompt.operation)
     }
 
-    /** Por enquanto só ZIP abre; os demais tipos vêm com o "abrir com". */
+    /** Por enquanto só compactados abrem; os demais tipos vêm com o "abrir com". */
     fun openFile(item: FileItem) {
-        if (!isZip(item.name)) return
+        if (archiveFormat(item.name) == null) return
         runOperation {
             val prompt = try {
                 ExtractPrompt(item, archives.inspect(item.path))

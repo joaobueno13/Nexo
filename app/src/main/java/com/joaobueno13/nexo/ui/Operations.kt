@@ -240,6 +240,8 @@ internal val FailureReason.message: Int
         FailureReason.FORMAT -> R.string.failure_format
         FailureReason.WRONG_PASSWORD -> R.string.failure_wrong_password
         FailureReason.UNSAFE_NAME -> R.string.failure_unsafe_name
+        FailureReason.MISSING_PART -> R.string.failure_missing_part
+        FailureReason.NO_MEMORY -> R.string.failure_no_memory
         FailureReason.STOPPED -> R.string.failure_stopped
         FailureReason.TIME_LIMIT -> R.string.failure_time_limit
         FailureReason.OTHER -> R.string.failure_other

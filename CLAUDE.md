@@ -33,7 +33,7 @@
 - `java.nio.file` e `FileChannel` para arquivos
 - zip4j (ZIP, inclusive com senha)
 - Apache Commons Compress com XZ (7z, TAR, GZ, BZ2, XZ)
-- RAR (somente extração): avaliar 7-Zip-JBinding-4Android ou libarchive via NDK. O junrar não lê RAR5.
+- junrar 8 (RAR até a versão 7, somente extração; a licença proíbe usá-la para criar RAR)
 - Coil para miniaturas
 - Sem analytics, anúncios ou permissão de internet
 
@@ -99,7 +99,7 @@ Cada etapa só começa depois que a anterior for testada e aprovada.
 - [x] 2. Navegação, caminho clicável e duas abas
 - [x] 3. Criar, renomear e lixeira
 - [x] 4. Copiar e mover, com fila, serviço e conflitos
-- [ ] 5. ZIP
+- [x] 5. ZIP
 - [ ] 6. 7z, TAR e extração de RAR
 - [ ] 7. Busca, ordenação, miniaturas e "abrir com"
 - [ ] 8. Editor de texto, propriedades e lote

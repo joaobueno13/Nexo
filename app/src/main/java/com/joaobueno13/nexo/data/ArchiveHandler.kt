@@ -1,49 +1,79 @@
 package com.joaobueno13.nexo.data
 
+import com.github.junrar.exception.MissingNextVolumeException
+import com.github.junrar.exception.MissingPreviousVolumeException
+import com.github.junrar.exception.UnsupportedDictionarySizeException
+import com.github.junrar.exception.UnsupportedRarEncryptedException
+import com.github.junrar.exception.UnsupportedRarMethodException
+import com.github.junrar.exception.UnsupportedRarVersionException
+import com.github.junrar.exception.WrongPasswordException
+import com.joaobueno13.nexo.domain.ArchiveFormat
 import com.joaobueno13.nexo.domain.FailureReason
+import com.joaobueno13.nexo.domain.archiveFormat
+import java.io.BufferedOutputStream
 import java.io.Closeable
-import java.io.FilterInputStream
-import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.Charset
+import java.nio.channels.Channels
+import java.nio.channels.FileChannel
 import java.nio.file.Path
-import net.lingala.zip4j.ZipFile
+import java.nio.file.StandardOpenOption.READ
 import net.lingala.zip4j.exception.ZipException
-import net.lingala.zip4j.io.outputstream.ZipOutputStream
-import net.lingala.zip4j.model.FileHeader
-import net.lingala.zip4j.model.ZipParameters
-import net.lingala.zip4j.model.enums.CompressionMethod
-import net.lingala.zip4j.model.enums.EncryptionMethod
+import org.apache.commons.compress.MemoryLimitException
+import org.apache.commons.compress.PasswordRequiredException
+import org.apache.commons.compress.archivers.zip.UnsupportedZipFeatureException
 
 /**
  * Lê e escreve um formato, sem tocar no armazenamento: quem decide onde gravar é o repositório.
  * Falhas de leitura vêm como [Refused].
  */
 interface ArchiveHandler {
+    /** Sem a senha que o próprio índice exige, lança [FailureReason.WRONG_PASSWORD]. */
     fun read(archive: Path, password: String?): ArchiveReader
 
-    fun write(output: OutputStream, password: String?): ArchiveWriter
+    /** Quem chama fecha o [channel]. */
+    fun write(channel: FileChannel, password: String?): ArchiveWriter = throw Refused(FailureReason.FORMAT)
+}
+
+internal fun handlerFor(archive: Path): ArchiveHandler = when (archiveFormat(archive.fileName.toString())) {
+    ArchiveFormat.SEVEN_ZIP -> SevenZipHandler
+    ArchiveFormat.RAR -> RarHandler
+    ArchiveFormat.TAR -> TarHandler
+    ArchiveFormat.SINGLE -> SingleFileHandler
+    ArchiveFormat.ZIP, null -> ZipHandler
 }
 
 /** [name] e [size] são o que o arquivo declara: não confiar em nenhum dos dois. */
 class ArchiveEntry(
     val name: String,
+    /** Negativo se o formato não informa. */
     val size: Long,
     val modifiedMillis: Long,
     val isDirectory: Boolean,
-    val isLink: Boolean,
+    /** Link, dispositivo ou outro item que não é um arquivo comum. */
+    val isSpecial: Boolean,
     val isEncrypted: Boolean,
-    /** Null se o formato não guarda; nesse caso a própria leitura confere o conteúdo. */
+    /** Null se o formato não guarda ou se a própria leitura já confere o conteúdo. */
     val crc: Long?,
 )
 
-interface ArchiveReader : Closeable {
-    val entries: Collection<ArchiveEntry>
+/** Recebe um trecho do conteúdo: buffer, início e quantidade. */
+typealias Sink = (ByteArray, Int, Int) -> Unit
 
-    fun open(entry: ArchiveEntry): InputStream
+interface ArchiveReader : Closeable {
+    /**
+     * Falso quando conhecer o conteúdo exigiria descompactar tudo. Nesse caso [entries] só pode ser
+     * percorrido uma vez, e só o item atual pode ser lido.
+     */
+    val isIndexed: Boolean get() = true
+
+    /** Parte do índice se perdeu, e com ela a lista completa de itens. */
+    val isDamaged: Boolean get() = false
+
+    val entries: Sequence<ArchiveEntry>
+
+    /** Mais rápido na ordem de [entries]. Exceções de [sink] chegam intactas a quem chamou. */
+    fun read(entry: ArchiveEntry, sink: Sink)
 }
 
 interface ArchiveWriter {
@@ -59,107 +89,66 @@ interface ArchiveWriter {
     fun finish()
 }
 
-/**
- * A extração pronta da zip4j tem falhas conhecidas que gravam fora da pasta de destino, então daqui
- * só se usam os fluxos de leitura e escrita.
- */
-class ZipHandler : ArchiveHandler {
-    override fun read(archive: Path, password: String?): ArchiveReader = reading {
-        val zip = ZipFile(archive.toFile(), password?.toCharArray())
-        // Preserva os bytes dos nomes, para a decodificação ficar com nameOf.
-        zip.charset = Charsets.ISO_8859_1
-        if (zip.isSplitArchive) throw Refused(FailureReason.FORMAT)
-        val headers = zip.fileHeaders.associateBy(::entry)
-        if (headers.isEmpty()) throw Refused(FailureReason.CORRUPT)
-        object : ArchiveReader {
-            override val entries get() = headers.keys
-            override fun open(entry: ArchiveEntry) = Stream(reading { zip.getInputStream(headers.getValue(entry)) })
-            override fun close() = zip.close()
-        }
+/** O fechamento fica com o canal, depois de os dados chegarem ao disco. */
+internal fun FileChannel.buffered(): OutputStream =
+    object : BufferedOutputStream(Channels.newOutputStream(this), STREAM_BYTES) {
+        override fun close() = flush()
     }
 
-    private fun entry(header: FileHeader) = ArchiveEntry(
-        name = nameOf(header),
-        size = header.uncompressedSize.coerceAtLeast(0),
-        modifiedMillis = header.lastModifiedTimeEpoch,
-        isDirectory = header.isDirectory,
-        isLink = isLink(header),
-        isEncrypted = header.isEncrypted,
-        // AES-2 não guarda o CRC; a zip4j confere a autenticação ao chegar ao fim.
-        crc = header.crc.takeUnless { it == 0L && header.encryptionMethod == EncryptionMethod.AES },
-    )
-
-    /** Sem a marca de UTF-8, o nome pode estar em UTF-8 mesmo assim ou na codificação do Windows em português. */
-    private fun nameOf(header: FileHeader): String {
-        val bytes = header.fileName.toByteArray(Charsets.ISO_8859_1)
-        return try {
-            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-        } catch (_: CharacterCodingException) {
-            String(bytes, Charset.forName("IBM850"))
-        }
+/** As bibliotecas largam o arquivo aberto quando falham; num cartão removido, o Android encerraria o app. */
+internal inline fun <T> opening(archive: Path, block: (FileChannel) -> T): T {
+    val channel = FileChannel.open(archive, READ)
+    try {
+        return block(channel)
+    } catch (e: Throwable) {
+        channel.close()
+        throw e
     }
+}
 
-    private fun isLink(header: FileHeader): Boolean {
-        val unixMode = header.externalFileAttributes ?: return false
-        return unixMode[3].toInt() and 0xF0 == 0xA0
-    }
+internal const val STREAM_BYTES = 256 * 1024
 
-    override fun write(output: OutputStream, password: String?): ArchiveWriter = object : ArchiveWriter {
-        private val zip = ZipOutputStream(output, password?.toCharArray())
+/** Um dicionário maior que isto derrubaria o app por falta de memória. */
+internal val memoryLimitBytes: Long get() = Runtime.getRuntime().maxMemory() / 2
 
-        override fun addFolder(name: String, modifiedMillis: Long) {
-            zip.putNextEntry(parameters("$name/", 0, modifiedMillis))
-            zip.closeEntry()
-        }
-
-        override fun beginFile(name: String, size: Long, modifiedMillis: Long, compress: Boolean) {
-            val parameters = parameters(name, size, modifiedMillis)
-            parameters.compressionMethod = if (compress) CompressionMethod.DEFLATE else CompressionMethod.STORE
-            if (password != null) {
-                parameters.isEncryptFiles = true
-                parameters.encryptionMethod = EncryptionMethod.AES
-            }
-            zip.putNextEntry(parameters)
-        }
-
-        // Sempre a partir do zero: com AES, a zip4j 2.12.0 ignora o deslocamento e grava bytes errados.
-        override fun write(buffer: ByteArray, count: Int) = zip.write(buffer, 0, count)
-
-        override fun endFile() {
-            zip.closeEntry()
-        }
-
-        override fun finish() = zip.close()
-    }
-
-    private fun parameters(name: String, size: Long, modifiedMillis: Long) = ZipParameters().apply {
-        fileNameInZip = name
-        entrySize = size
-        lastModifiedFileTime = modifiedMillis
-    }
-
-    private class Stream(input: InputStream) : FilterInputStream(input) {
-        override fun read(b: ByteArray, off: Int, len: Int): Int = reading { super.read(b, off, len) }
+internal fun InputStream.sendTo(sink: Sink) = use {
+    val buffer = ByteArray(STREAM_BYTES)
+    while (true) {
+        val count = reading { read(buffer) }
+        if (count < 0) break
+        sink(buffer, 0, count)
     }
 }
 
 /** Um arquivo malformado também provoca exceções que não são de leitura. */
-private inline fun <T> reading(block: () -> T): T =
+internal inline fun <T> reading(block: () -> T): T =
     try {
         block()
     } catch (e: Refused) {
         throw e
-    } catch (e: ZipException) {
-        throw Refused(
-            when (e.type) {
-                ZipException.Type.WRONG_PASSWORD -> FailureReason.WRONG_PASSWORD
-                ZipException.Type.UNKNOWN_COMPRESSION_METHOD,
-                ZipException.Type.UNSUPPORTED_ENCRYPTION -> FailureReason.FORMAT
-                else -> FailureReason.CORRUPT
-            },
-        )
-    } catch (_: IOException) {
-        throw Refused(FailureReason.CORRUPT)
-    } catch (_: RuntimeException) {
-        throw Refused(FailureReason.CORRUPT)
+    } catch (e: Exception) {
+        throw Refused(readFailure(e))
+    } catch (_: OutOfMemoryError) {
+        throw Refused(FailureReason.NO_MEMORY)
+    } catch (_: LinkageError) {
+        // Método que exige uma biblioteca que o Nexo não traz, como Zstandard.
+        throw Refused(FailureReason.FORMAT)
     }
+
+internal fun readFailure(e: Throwable): FailureReason = when (e) {
+    is ZipException -> when (e.type) {
+        ZipException.Type.WRONG_PASSWORD -> FailureReason.WRONG_PASSWORD
+        ZipException.Type.UNKNOWN_COMPRESSION_METHOD,
+        ZipException.Type.UNSUPPORTED_ENCRYPTION -> FailureReason.FORMAT
+        else -> FailureReason.CORRUPT
+    }
+    is PasswordRequiredException, is WrongPasswordException, is UnsupportedRarEncryptedException ->
+        FailureReason.WRONG_PASSWORD
+    is MemoryLimitException, is org.tukaani.xz.MemoryLimitException, is UnsupportedDictionarySizeException ->
+        FailureReason.NO_MEMORY
+    is MissingNextVolumeException, is MissingPreviousVolumeException -> FailureReason.MISSING_PART
+    is UnsupportedZipFeatureException, is org.tukaani.xz.UnsupportedOptionsException,
+    is UnsupportedRarMethodException, is UnsupportedRarVersionException -> FailureReason.FORMAT
+    // A leitura de 7z só distingue método desconhecido ("unsupported", "not yet supported") pelo texto.
+    else -> if ("supported" in e.message.orEmpty()) FailureReason.FORMAT else FailureReason.CORRUPT
+}

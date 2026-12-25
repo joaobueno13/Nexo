@@ -1,5 +1,6 @@
 package com.joaobueno13.nexo.data
 
+import com.joaobueno13.nexo.domain.ArchiveContents
 import com.joaobueno13.nexo.domain.ArchiveInfo
 import com.joaobueno13.nexo.domain.Failure
 import com.joaobueno13.nexo.domain.FailureReason
@@ -10,7 +11,7 @@ import com.joaobueno13.nexo.operations.OperationControl
 import com.joaobueno13.nexo.operations.OperationJournal
 import java.io.File
 import java.io.IOException
-import java.io.OutputStream
+import java.nio.channels.FileChannel
 import java.nio.charset.Charset
 import java.nio.file.Files
 import java.nio.file.Path
@@ -37,9 +38,9 @@ class LocalArchiveRepositoryTest {
     private lateinit var folder: File
     private lateinit var journalFolder: File
     private var freeSpace = Long.MAX_VALUE
-    private var handler: ArchiveHandler = ZipHandler()
+    private var handlerOf: (Path) -> ArchiveHandler = ::handlerFor
     private val repository by lazy {
-        LocalArchiveRepository(OperationJournal(journalFolder.toPath()), handler) { freeSpace }
+        LocalArchiveRepository(OperationJournal(journalFolder.toPath()), handlerOf) { freeSpace }
     }
 
     @Before
@@ -81,7 +82,9 @@ class LocalArchiveRepositoryTest {
         repository.extract(Operation.Extract(zip.toPath(), password), control(onProgress))
     }
 
-    private val zip get() = File(folder, "x.zip")
+    /** A extensão escolhe o formato. */
+    private var archiveName = "x.zip"
+    private val zip get() = File(folder, archiveName)
     private val out get() = File(folder, "x")
 
     private fun foreignZip(vararg entries: Pair<String, String>, charset: Charset = Charsets.UTF_8) =
@@ -122,6 +125,18 @@ class LocalArchiveRepositoryTest {
     fun `ida e volta com senha`() = roundTrip("sênha 1")
 
     @Test
+    fun `ida e volta em 7z`() {
+        archiveName = "x.7z"
+        roundTrip(null)
+    }
+
+    @Test
+    fun `ida e volta em tar gz`() {
+        archiveName = "x.tar.gz"
+        roundTrip(null)
+    }
+
+    @Test
     fun `outro leitor abre o zip e fotos entram sem recompressao`() {
         file("a.jpg", ByteArray(100_000))
         file("a.txt", ByteArray(100_000))
@@ -152,10 +167,10 @@ class LocalArchiveRepositoryTest {
 
     @Test
     fun `defeito na escrita e percebido antes do nome definitivo`() {
-        val real = ZipHandler()
-        handler = object : ArchiveHandler by real {
-            override fun write(output: OutputStream, password: String?): ArchiveWriter {
-                val writer = real.write(output, password)
+        val real = ZipHandler
+        val broken = object : ArchiveHandler by real {
+            override fun write(channel: FileChannel, password: String?): ArchiveWriter {
+                val writer = real.write(channel, password)
                 return object : ArchiveWriter by writer {
                     override fun write(buffer: ByteArray, count: Int) {
                         writer.write(buffer.copyOf().also { it[0]++ }, count)
@@ -163,6 +178,7 @@ class LocalArchiveRepositoryTest {
                 }
             }
         }
+        handlerOf = { broken }
         file("a.txt")
         assertEquals(listOf(FailureReason.VERIFY_FAILED), reasons(compress("a.txt")))
         assertFalse(zip.exists())
@@ -347,7 +363,7 @@ class LocalArchiveRepositoryTest {
         file("b.txt")
         compress("a.txt", "b.txt", password = "certa")
         val path: Path = zip.toPath()
-        assertEquals(ArchiveInfo(2, 10, encrypted = true), repository.inspect(path))
+        assertEquals(ArchiveInfo(ArchiveContents(2, 10), encrypted = true), repository.inspect(path))
         assertTrue(repository.acceptsPassword(path, "certa"))
         assertFalse(repository.acceptsPassword(path, "errada"))
         assertEquals(List(2) { FailureReason.WRONG_PASSWORD }, reasons(extract("errada")))

@@ -26,4 +26,19 @@ class FileNameTest {
         assertEquals(".nomedia (2)", numberedName(".nomedia", 2, isDirectory = false))
         assertEquals("v1.0 (1)", numberedName("v1.0", 1, isDirectory = true))
     }
+
+    @Test
+    fun `formato e nome base vem da extensao`() {
+        val expected = mapOf(
+            "a.zip" to (ArchiveFormat.ZIP to "a"),
+            "a.7Z" to (ArchiveFormat.SEVEN_ZIP to "a"),
+            "fotos.part01.rar" to (ArchiveFormat.RAR to "fotos"),
+            "fotos.2024.tar.gz" to (ArchiveFormat.TAR to "fotos.2024"),
+            "a.tgz" to (ArchiveFormat.TAR to "a"),
+            "notas.txt.gz" to (ArchiveFormat.SINGLE to "notas.txt"),
+            ".zip" to (ArchiveFormat.ZIP to ".zip"),
+            "foto.jpg" to (null to "foto.jpg"),
+        )
+        assertEquals(expected, expected.mapValues { (name, _) -> archiveFormat(name) to archiveBaseName(name) })
+    }
 }
