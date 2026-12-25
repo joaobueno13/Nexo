@@ -25,22 +25,28 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.joaobueno13.nexo.data.LocalFileRepository
 import com.joaobueno13.nexo.data.LocalOptionsRepository
 import com.joaobueno13.nexo.data.removableVolumes
 import com.joaobueno13.nexo.domain.Volume
 import com.joaobueno13.nexo.operations.OperationService
 import com.joaobueno13.nexo.ui.BrowserScreen
 import com.joaobueno13.nexo.ui.BrowserViewModel
+import com.joaobueno13.nexo.ui.EditorScreen
+import com.joaobueno13.nexo.ui.EditorViewModel
+import com.joaobueno13.nexo.ui.OpenFailureDialog
 import com.joaobueno13.nexo.ui.OperationReports
 import com.joaobueno13.nexo.ui.PermissionScreen
 import com.joaobueno13.nexo.ui.TrashScreen
 import com.joaobueno13.nexo.ui.TrashViewModel
+import com.joaobueno13.nexo.ui.openInOtherApp
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as NexoApp
@@ -52,7 +58,7 @@ class MainActivity : ComponentActivity() {
             initializer {
                 val context = applicationContext
                 BrowserViewModel(
-                    LocalFileRepository(),
+                    app.files,
                     app.trash,
                     app.transfers,
                     app.archives,
@@ -66,6 +72,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private val editor: EditorViewModel by viewModels {
+        viewModelFactory { initializer { EditorViewModel(app.texts) } }
     }
 
     private val trash: TrashViewModel by viewModels {
@@ -97,13 +107,40 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(operations.running != null) {
                         if (operations.running != null) askNotificationsIfNeeded()
                     }
+                    val scope = rememberCoroutineScope()
+                    val openFailure by editor.failure.collectAsState()
+                    openFailure?.let { failure ->
+                        OpenFailureDialog(
+                            failure,
+                            onOpenWith = {
+                                editor.dismissFailure()
+                                scope.launch { openInOtherApp(this@MainActivity, failure.item) }
+                            },
+                            onDismiss = editor::dismissFailure,
+                        )
+                    }
+                    val editing by editor.state.collectAsState()
+                    LaunchedEffect(editing == null) { if (editing == null && hasFileAccess) browser.refresh() }
+                    val screens = rememberSaveableStateHolder()
+                    val opened = editing
                     when {
                         !hasFileAccess -> PermissionScreen(::openFileAccessSettings)
                         showTrash -> TrashScreen(trash, app.queue) {
                             showTrash = false
                             browser.refresh()
                         }
-                        else -> BrowserScreen(browser, app.queue, onOpenTrash = { showTrash = true })
+                        opened != null -> EditorScreen(opened, editor)
+                        // Guarda a rolagem dos resultados da busca enquanto o editor está aberto.
+                        else -> screens.SaveableStateProvider("pastas") {
+                            val opening by editor.opening.collectAsState()
+                            BrowserScreen(
+                                browser,
+                                app.queue,
+                                onOpenTrash = { showTrash = true },
+                                editor::open,
+                                opening,
+                            )
+                        }
                     }
                 }
             }
@@ -126,6 +163,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        editor.saveDraft()
         app.isOnScreen = false
     }
 

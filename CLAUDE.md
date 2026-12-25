@@ -101,7 +101,7 @@ Cada etapa só começa depois que a anterior for testada e aprovada.
 - [x] 4. Copiar e mover, com fila, serviço e conflitos
 - [x] 5. ZIP
 - [x] 6. 7z, TAR e extração de RAR
-- [ ] 7. Busca, ordenação, miniaturas e "abrir com"
+- [x] 7. Busca, ordenação, miniaturas e "abrir com"
 - [ ] 8. Editor de texto, propriedades e lote
 - [ ] 9. Medição e ajuste de desempenho e bateria
 

@@ -16,6 +16,8 @@ import com.joaobueno13.nexo.domain.FailureReason
 import com.joaobueno13.nexo.domain.FileItem
 import com.joaobueno13.nexo.domain.ListOptions
 import com.joaobueno13.nexo.domain.Operation
+import com.joaobueno13.nexo.domain.Rename
+import com.joaobueno13.nexo.domain.Totals
 import com.joaobueno13.nexo.domain.TrashItem
 import com.joaobueno13.nexo.domain.Volume
 import com.joaobueno13.nexo.domain.containing
@@ -97,6 +99,12 @@ data class Search(
     val error: FolderError? = null,
 )
 
+/** [totals] é parcial enquanto [counting]. */
+data class Properties(val items: List<FileItem>, val totals: Totals = Totals(), val counting: Boolean = true)
+
+/** [existing] são os nomes já ocupados na pasta dos [items]. */
+data class BatchRename(val items: List<FileItem>, val existing: List<String>)
+
 data class BrowserState(
     val tabs: List<TabState>,
     val activeTab: Int,
@@ -108,6 +116,8 @@ data class BrowserState(
     val conflict: ConflictPrompt? = null,
     val extract: ExtractPrompt? = null,
     val search: Search? = null,
+    val properties: Properties? = null,
+    val batch: BatchRename? = null,
     /** Null até a primeira leitura do que ficou salvo. */
     val options: ListOptions? = null,
 ) {
@@ -135,6 +145,7 @@ class BrowserViewModel(
 
     private var loadJob: Job? = null
     private var searchJob: Job? = null
+    private var countJob: Job? = null
 
     fun open(folder: Path) {
         val tab = _state.value.active
@@ -260,6 +271,29 @@ class BrowserViewModel(
 
     fun clearSelection() = updateActiveTab { it.copy(selection = emptySet()) }
 
+    fun selectAll() = updateActiveTab { tab ->
+        val items = (tab.content as? FolderContent.Loaded)?.items.orEmpty()
+        tab.copy(selection = items.mapTo(LinkedHashSet()) { it.path })
+    }
+
+    fun showProperties() {
+        val items = selectedItems()
+        if (items.isEmpty()) return
+        _state.update { it.copy(properties = Properties(items)) }
+        countJob = viewModelScope.launch {
+            repository.measure(items).collect { totals -> updateProperties { it.copy(totals = totals) } }
+            updateProperties { it.copy(counting = false) }
+        }
+    }
+
+    fun dismissProperties() {
+        countJob?.cancel()
+        _state.update { it.copy(properties = null) }
+    }
+
+    private fun updateProperties(change: (Properties) -> Properties) =
+        _state.update { it.copy(properties = it.properties?.let(change)) }
+
     fun askNewName(isFolder: Boolean) =
         showNameDialog(NameRequest.Create(_state.value.active.folder, isFolder))
 
@@ -269,12 +303,31 @@ class BrowserViewModel(
     }
 
     fun askRename() {
-        val item = selectedItems().singleOrNull() ?: return
-        if (_state.value.volumes.any { isSystemFolder(item.path, it.root) }) {
-            showReport(emptyList(), listOf(item.name))
-        } else {
-            showNameDialog(NameRequest.Rename(item))
+        val items = selectedItems()
+        val protected = items.filter { item -> _state.value.volumes.any { isSystemFolder(item.path, it.root) } }
+        when {
+            items.isEmpty() -> return
+            protected.isNotEmpty() -> showReport(emptyList(), protected.map { it.name })
+            items.size == 1 -> showNameDialog(NameRequest.Rename(items.single()))
+            else -> askBatchRename(items)
         }
+    }
+
+    private fun askBatchRename(items: List<FileItem>) = runOperation {
+        try {
+            val existing = repository.list(items.first().path.parent, ListOptions(showHidden = true)).map { it.name }
+            _state.update { it.copy(batch = BatchRename(items, existing)) }
+        } catch (_: IOException) {
+            // A pasta sumiu ou ficou ilegível: a releitura ao final mostra o motivo.
+        }
+    }
+
+    fun dismissBatchRename() = _state.update { it.copy(batch = null) }
+
+    fun confirmBatchRename(renames: List<Rename>) {
+        dismissBatchRename()
+        clearSelection()
+        enqueue(Operation.RenameAll(renames))
     }
 
     fun askCompress() {

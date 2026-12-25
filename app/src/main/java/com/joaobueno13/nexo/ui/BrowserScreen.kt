@@ -84,30 +84,42 @@ import com.joaobueno13.nexo.domain.SortKey
 import com.joaobueno13.nexo.domain.Volume
 import com.joaobueno13.nexo.domain.archiveFormat
 import com.joaobueno13.nexo.domain.breadcrumbs
+import com.joaobueno13.nexo.domain.isText
 import com.joaobueno13.nexo.operations.OperationQueue
 import java.nio.file.Path
 import kotlinx.coroutines.launch
 
 @Composable
-fun BrowserScreen(viewModel: BrowserViewModel, queue: OperationQueue, onOpenTrash: () -> Unit) {
+fun BrowserScreen(
+    viewModel: BrowserViewModel,
+    queue: OperationQueue,
+    onOpenTrash: () -> Unit,
+    onEditText: (FileItem) -> Unit,
+    openingText: Boolean,
+) {
     val operations by queue.state.collectAsState()
     val state by viewModel.state.collectAsState()
+    state.batch?.let {
+        return BatchRenameScreen(it, viewModel::confirmBatchRename, viewModel::dismissBatchRename)
+    }
     val tab = state.active
     val search = state.search
     val selecting = tab.selection.isNotEmpty()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     fun openFile(item: FileItem) {
-        if (archiveFormat(item.name) != null) {
-            viewModel.openArchive(item)
-        } else {
-            scope.launch { openInOtherApp(context, item) }
+        when {
+            archiveFormat(item.name) != null -> viewModel.openArchive(item)
+            isText(item.name) -> onEditText(item)
+            else -> scope.launch { openInOtherApp(context, item) }
         }
     }
     val snackbar = remember { SnackbarHostState() }
     BackHandler(enabled = search != null || selecting || tab.history.isNotEmpty(), onBack = viewModel::goBack)
     ReportSnackbar(state.report, snackbar, viewModel)
     state.nameDialog?.let { NameDialog(it, state.busy, viewModel::confirmName, viewModel::dismissNameDialog) }
+
+    state.properties?.let { PropertiesDialog(it, viewModel::dismissProperties) }
 
     state.extract?.let { ExtractDialog(it, state.busy, viewModel::confirmExtract, viewModel::dismissExtract) }
 
@@ -149,7 +161,7 @@ fun BrowserScreen(viewModel: BrowserViewModel, queue: OperationQueue, onOpenTras
                             IconAction(R.drawable.ic_delete, R.string.trash, onClick = onOpenTrash)
                         }
                     }
-                    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (state.busy || openingText) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
         },
@@ -544,20 +556,32 @@ private fun MoreActions(items: List<FileItem>, enabled: Boolean, viewModel: Brow
                     )
                 }
             }
-            if (items.size == 1) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.rename)) },
-                    onClick = {
-                        expanded = false
-                        viewModel.askRename()
-                    },
-                )
-            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.rename)) },
+                onClick = {
+                    expanded = false
+                    viewModel.askRename()
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.compress)) },
                 onClick = {
                     expanded = false
                     viewModel.askCompress()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.properties)) },
+                onClick = {
+                    expanded = false
+                    viewModel.showProperties()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.select_all)) },
+                onClick = {
+                    expanded = false
+                    viewModel.selectAll()
                 },
             )
         }

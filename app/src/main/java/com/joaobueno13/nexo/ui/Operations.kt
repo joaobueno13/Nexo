@@ -107,6 +107,7 @@ internal fun Operation.title(resources: Resources): String {
         is Operation.Transfer -> if (move) R.plurals.moving else R.plurals.copying
         is Operation.Compress -> R.plurals.compressing
         is Operation.Extract -> return resources.getString(R.string.extracting, archive.fileName.toString())
+        is Operation.RenameAll -> R.plurals.renaming
         is Operation.Delete -> R.plurals.deleting
     }
     return resources.getQuantityString(label, count, count)
@@ -194,6 +195,7 @@ private fun OutcomeReport(outcome: Outcome, onDismiss: () -> Unit) {
             is Operation.Transfer -> if (outcome.operation.move) R.plurals.moved else R.plurals.copied
             is Operation.Compress -> R.plurals.compressed
             is Operation.Extract -> R.plurals.extracted
+            is Operation.RenameAll -> R.plurals.renamed
             is Operation.Delete -> R.plurals.deleted_forever
         },
         result.done,
@@ -242,6 +244,10 @@ internal val FailureReason.message: Int
         FailureReason.UNSAFE_NAME -> R.string.failure_unsafe_name
         FailureReason.MISSING_PART -> R.string.failure_missing_part
         FailureReason.NO_MEMORY -> R.string.failure_no_memory
+        FailureReason.TOO_LARGE -> R.string.failure_too_large
+        FailureReason.LONG_LINE -> R.string.failure_long_line
+        FailureReason.NOT_TEXT -> R.string.failure_not_text
+        FailureReason.ENCODING -> R.string.needs_utf8
         FailureReason.STOPPED -> R.string.failure_stopped
         FailureReason.TIME_LIMIT -> R.string.failure_time_limit
         FailureReason.OTHER -> R.string.failure_other

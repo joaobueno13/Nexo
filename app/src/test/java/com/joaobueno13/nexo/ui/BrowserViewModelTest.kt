@@ -13,6 +13,8 @@ import com.joaobueno13.nexo.domain.FileItem
 import com.joaobueno13.nexo.domain.ListOptions
 import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.SortKey
+import com.joaobueno13.nexo.domain.Rename
+import com.joaobueno13.nexo.domain.Totals
 import com.joaobueno13.nexo.domain.TrashItem
 import com.joaobueno13.nexo.domain.TrashResult
 import com.joaobueno13.nexo.domain.Volume
@@ -60,6 +62,7 @@ class BrowserViewModelTest {
     private val queued = mutableListOf<Operation>()
     private var archiveInfo: ArchiveInfo? = null
     private var savedOptions = ListOptions()
+    private var totals: Flow<Totals> = emptyFlow()
     private var found: Flow<List<FileItem>> = emptyFlow()
 
     private fun change(description: String) {
@@ -99,6 +102,7 @@ class BrowserViewModelTest {
                 return list(folder)
             }
             override fun search(folder: Path, text: String, options: ListOptions) = found
+            override fun measure(items: List<FileItem>) = totals
             override suspend fun createFolder(parent: Path, name: String) = change("pasta $name")
             override suspend fun createFile(parent: Path, name: String) = change("arquivo $name")
             override suspend fun rename(path: Path, newName: String) = change("${path.fileName} > $newName")
@@ -306,6 +310,56 @@ class BrowserViewModelTest {
         vm.askRename()
         assertNull(vm.state.value.nameDialog)
         assertEquals(listOf("Android"), vm.state.value.report?.failed)
+    }
+
+    @Test
+    fun `varios itens abrem o lote e a confirmacao vai para a fila`() {
+        val vm = viewModel { listOf(item(a), item(b)) }
+        vm.refresh()
+        vm.selectAll()
+        vm.askRename()
+        assertEquals(BatchRename(listOf(item(a), item(b)), listOf("a", "b")), vm.state.value.batch)
+        val renames = listOf(Rename(a, "x"))
+        vm.confirmBatchRename(renames)
+        assertEquals(listOf<Operation>(Operation.RenameAll(renames)), queued)
+        assertNull(vm.state.value.batch)
+        assertTrue(vm.active.selection.isEmpty())
+    }
+
+    @Test
+    fun `lote com pasta do sistema e recusado`() {
+        val android = root.resolve("Android")
+        val vm = viewModel { listOf(item(android), item(a)) }
+        vm.refresh()
+        vm.selectAll()
+        vm.askRename()
+        assertNull(vm.state.value.batch)
+        assertEquals(listOf("Android"), vm.state.value.report?.failed)
+    }
+
+    @Test
+    fun `fechar as propriedades cancela a soma`() {
+        var cancelled = false
+        totals = flow {
+            emit(Totals(files = 2))
+            try {
+                CompletableDeferred<Unit>().await()
+            } finally {
+                cancelled = true
+            }
+        }
+        val vm = viewModel()
+        vm.refresh()
+        vm.selectAll()
+        vm.showProperties()
+        assertEquals(2, vm.state.value.properties?.totals?.files)
+        assertEquals(true, vm.state.value.properties?.counting)
+        vm.dismissProperties()
+        assertTrue(cancelled)
+
+        totals = flowOf(Totals(files = 3))
+        vm.showProperties()
+        assertEquals(false, vm.state.value.properties?.counting)
     }
 
     private fun copied(vararg paths: Path): BrowserViewModel {

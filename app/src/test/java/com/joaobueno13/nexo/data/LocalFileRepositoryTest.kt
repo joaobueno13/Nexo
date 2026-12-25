@@ -2,6 +2,7 @@ package com.joaobueno13.nexo.data
 
 import com.joaobueno13.nexo.domain.ListOptions
 import com.joaobueno13.nexo.domain.SortKey
+import com.joaobueno13.nexo.domain.Totals
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
@@ -120,6 +121,23 @@ class LocalFileRepositoryTest {
             assumeNoException(e)
         }
         assertEquals(listOf("a/alvo.txt"), search("alvo"))
+    }
+
+    @Test
+    fun `soma o conteudo das pastas inclusive ocultos`() = runBlocking {
+        val folder = temp.newFolder("a")
+        folder.resolve(".oculto").writeText("123")
+        folder.resolve("b/c").mkdirs()
+        folder.resolve("b/c/x").writeText("12345")
+        temp.newFile("solto").writeText("1")
+        val items = repository.list(temp.root.toPath())
+        assertEquals(Totals(files = 3, folders = 3, size = 9), repository.measure(items).toList().last())
+        assertEquals(
+            Totals(files = 1, size = 1),
+            repository.measure(items.filter { it.name == "solto" }).toList().last(),
+        )
+        folder.deleteRecursively()
+        assertEquals(1, repository.measure(items).toList().last().unreadable)
     }
 
     @Test

@@ -1,12 +1,16 @@
 package com.joaobueno13.nexo.operations
 
+import com.joaobueno13.nexo.data.FileRepository
 import com.joaobueno13.nexo.data.LocalArchiveRepository
+import com.joaobueno13.nexo.data.LocalFileRepository
 import com.joaobueno13.nexo.data.LocalTransferRepository
 import com.joaobueno13.nexo.data.LocalTrashRepository
 import com.joaobueno13.nexo.domain.FailureReason
 import com.joaobueno13.nexo.domain.Operation
+import com.joaobueno13.nexo.domain.Rename
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -26,7 +30,7 @@ class OperationQueueTest {
 
     private fun CoroutineScope.queue(): OperationQueue {
         val journal = OperationJournal(journalFolder.toPath())
-        return OperationQueue(LocalTransferRepository(trash, journal), LocalArchiveRepository(journal), trash, journal, this) { starts++ }
+        return OperationQueue(LocalTransferRepository(trash, journal), LocalArchiveRepository(journal), trash, LocalFileRepository(), journal, this) { starts++ }
     }
 
     private fun copy(source: File, target: File) =
@@ -60,6 +64,57 @@ class OperationQueueTest {
             listOf(FailureReason.TIME_LIMIT),
             queue.state.value.outcomes.single().result.failures.map { it.reason },
         )
+    }
+
+    @Test
+    fun `renomeia em lote sem sobrescrever e informa o que falhou`() = runBlocking {
+        val queue = queue()
+        val folder = temp.newFolder("lote").toPath()
+        for (name in listOf("a", "b", "c")) Files.write(folder.resolve(name), name.toByteArray())
+        queue.enqueue(
+            Operation.RenameAll(
+                listOf(
+                    Rename(folder.resolve("a"), "novo"),
+                    Rename(folder.resolve("b"), "c"),
+                    Rename(folder.resolve("sumiu"), "d"),
+                ),
+            ),
+        )
+        queue.runNext()
+        val result = queue.state.value.outcomes.single().result
+        assertEquals(1, result.done)
+        assertEquals(
+            listOf("b" to FailureReason.CONFLICT, "sumiu" to FailureReason.NOT_FOUND),
+            result.failures.map { it.name to it.reason },
+        )
+        assertEquals("a", String(Files.readAllBytes(folder.resolve("novo"))))
+        assertEquals("b", String(Files.readAllBytes(folder.resolve("b"))))
+        assertEquals("c", String(Files.readAllBytes(folder.resolve("c"))))
+    }
+
+    @Test
+    fun `cancelar o lote mantem os nomes que faltavam`() = runBlocking {
+        val folder = temp.newFolder("lote").toPath()
+        for (name in listOf("a", "b", "c")) Files.createFile(folder.resolve(name))
+        lateinit var queue: OperationQueue
+        val local = LocalFileRepository()
+        val stopping = object : FileRepository by local {
+            override suspend fun rename(path: Path, newName: String) {
+                local.rename(path, newName)
+                queue.stopCurrent()
+            }
+        }
+        val journal = OperationJournal(journalFolder.toPath())
+        queue = OperationQueue(
+            LocalTransferRepository(trash, journal), LocalArchiveRepository(journal), trash, stopping, journal, this,
+        ) {}
+        queue.enqueue(Operation.RenameAll(listOf("a", "b", "c").map { Rename(folder.resolve(it), "novo $it") }))
+        queue.runNext()
+        val result = queue.state.value.outcomes.single().result
+        assertEquals(1, result.done)
+        assertEquals(listOf("b", "c"), result.failures.map { it.name })
+        assertTrue(result.failures.all { it.reason == FailureReason.STOPPED })
+        assertEquals(setOf("novo a", "b", "c"), folder.toFile().list()!!.toSet())
     }
 
     @Test

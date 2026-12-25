@@ -127,6 +127,70 @@
         <item quantity="other">%1$d arquivos · %2$s depois de extraídos</item>
     </plurals>
 
+    <string name="text">Texto</string>
+    <string name="save">Salvar</string>
+    <string name="discard">Descartar</string>
+    <string name="not_saved">Não salvo</string>
+    <string name="draft_recovered">Rascunho recuperado, ainda não salvo</string>
+    <string name="save_question">Salvar as alterações?</string>
+    <string name="save_question_text">Ao descartar, o que você digitou se perde.</string>
+    <string name="changed_outside">O arquivo foi alterado, movido ou apagado fora do editor. Gravar a sua versão no lugar dele?</string>
+    <string name="needs_utf8">A codificação deste arquivo não tem algum dos caracteres digitados. Em UTF-8 todos cabem, mas programas antigos podem mostrar os acentos errados.</string>
+    <string name="save_utf8">Salvar em UTF-8</string>
+    <string name="cannot_save">Não foi possível salvar: %1$s. O arquivo original não foi alterado.</string>
+    <string name="failure_too_large">passa do limite de 1 MB do editor</string>
+    <string name="failure_long_line">tem uma linha longa demais para o editor</string>
+    <string name="failure_not_text">não é um arquivo de texto que o Nexo reconheça</string>
+
+    <string name="select_all">Selecionar tudo</string>
+    <string name="properties">Propriedades</string>
+    <string name="location">Local</string>
+    <string name="unknown_type">Desconhecido</string>
+    <string name="contents">Conteúdo</string>
+    <string name="counting">Somando…</string>
+    <string name="size_exact">%1$s (%2$s bytes)</string>
+    <plurals name="files">
+        <item quantity="one">%d arquivo</item>
+        <item quantity="other">%d arquivos</item>
+    </plurals>
+    <plurals name="folders">
+        <item quantity="one">%d pasta</item>
+        <item quantity="other">%d pastas</item>
+    </plurals>
+    <plurals name="unreadable">
+        <item quantity="one">%d pasta não pôde ser lida e ficou fora da soma</item>
+        <item quantity="other">%d pastas não puderam ser lidas e ficaram fora da soma</item>
+    </plurals>
+
+    <plurals name="rename_items">
+        <item quantity="one">Renomear %d item</item>
+        <item quantity="other">Renomear %d itens</item>
+    </plurals>
+    <string name="rename_replace">Trocar</string>
+    <string name="rename_affix">Acrescentar</string>
+    <string name="rename_number">Numerar</string>
+    <string name="rename_from">Trecho a trocar</string>
+    <string name="rename_to">Trocar por</string>
+    <string name="rename_prefix">Texto no começo</string>
+    <string name="rename_suffix">Texto no fim</string>
+    <string name="rename_base">Nome antes do número</string>
+    <string name="rename_hint">A extensão não muda. Confira a prévia: não há como desfazer.</string>
+    <string name="rename_unchanged">Sem mudança</string>
+    <string name="rename_duplicate">Dois itens ficariam com este nome</string>
+    <string name="rename_swap">Estes itens trocariam de nome entre si. Renomeie em duas vezes</string>
+    <plurals name="rename_blocked">
+        <item quantity="one">%d nome precisa de correção</item>
+        <item quantity="other">%d nomes precisam de correção</item>
+    </plurals>
+    <plurals name="renaming">
+        <item quantity="one">Renomeando %d item</item>
+        <item quantity="other">Renomeando %d itens</item>
+    </plurals>
+    <plurals name="renamed">
+        <item quantity="one">%d item renomeado</item>
+        <item quantity="other">%d itens renomeados</item>
+    </plurals>
+
     <string name="operations">Operações com arquivos</string>
     <plurals name="copying">
         <item quantity="one">Copiando %d item</item>

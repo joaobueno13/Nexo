@@ -1,8 +1,10 @@
 package com.joaobueno13.nexo.operations
 
 import com.joaobueno13.nexo.data.ArchiveRepository
+import com.joaobueno13.nexo.data.FileRepository
 import com.joaobueno13.nexo.data.TransferRepository
 import com.joaobueno13.nexo.data.TrashRepository
+import com.joaobueno13.nexo.data.reasonOf
 import com.joaobueno13.nexo.domain.Failure
 import com.joaobueno13.nexo.domain.FailureReason
 import com.joaobueno13.nexo.domain.Operation
@@ -40,6 +42,7 @@ class OperationQueue(
     private val transfers: TransferRepository,
     private val archives: ArchiveRepository,
     private val trash: TrashRepository,
+    private val files: FileRepository,
     private val journal: OperationJournal,
     scope: CoroutineScope,
     private val startService: () -> Unit,
@@ -102,7 +105,12 @@ class OperationQueue(
                         is Operation.Transfer -> transfers.transfer(operation, control)
                         is Operation.Compress -> archives.compress(operation, control)
                         is Operation.Extract -> archives.extract(operation, control)
-                        is Operation.Delete -> delete(operation, control)
+                        is Operation.RenameAll ->
+                            forEach(operation.renames, { it.path.fileName.toString() }, control) {
+                                files.rename(it.path, it.newName)
+                            }
+                        is Operation.Delete ->
+                            forEach(operation.items, { it.name }, control) { trash.delete(it, control::check) }
                     }
                 } finally {
                     journal.end()
@@ -118,22 +126,27 @@ class OperationQueue(
         return true
     }
 
-    private suspend fun delete(operation: Operation.Delete, control: OperationControl): OperationResult {
+    private suspend fun <T> forEach(
+        items: List<T>,
+        nameOf: (T) -> String,
+        control: OperationControl,
+        action: suspend (T) -> Unit,
+    ): OperationResult {
         val failures = mutableListOf<Failure>()
         var done = 0
-        control.start(operation.items.size.toLong())
-        operation.items.forEachIndexed { index, item ->
+        control.start(items.size.toLong())
+        items.forEachIndexed { index, item ->
             try {
                 control.check()
-                control.advance(0, item.name)
-                trash.delete(item, control::check)
-                control.advance(1, item.name)
+                control.advance(0, nameOf(item))
+                action(item)
+                control.advance(1, nameOf(item))
                 done++
             } catch (_: OperationStopped) {
-                val rest = operation.items.drop(index).map { Failure(it.name, FailureReason.STOPPED) }
+                val rest = items.drop(index).map { Failure(nameOf(it), FailureReason.STOPPED) }
                 return OperationResult(done, 0, failures + rest)
-            } catch (_: IOException) {
-                failures.add(Failure(item.name, FailureReason.OTHER))
+            } catch (e: IOException) {
+                failures.add(Failure(nameOf(item), reasonOf(e)))
             }
         }
         return OperationResult(done, 0, failures)
@@ -143,6 +156,7 @@ class OperationQueue(
         is Operation.Transfer -> operation.sources.map { Failure(it.fileName.toString(), reason) }
         is Operation.Compress -> listOf(Failure(operation.target.fileName.toString(), reason))
         is Operation.Extract -> listOf(Failure(operation.archive.fileName.toString(), reason))
+        is Operation.RenameAll -> operation.renames.map { Failure(it.path.fileName.toString(), reason) }
         is Operation.Delete -> operation.items.map { Failure(it.name, reason) }
     }
 

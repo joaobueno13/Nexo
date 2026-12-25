@@ -2,6 +2,7 @@ package com.joaobueno13.nexo.data
 
 import com.joaobueno13.nexo.domain.FileItem
 import com.joaobueno13.nexo.domain.ListOptions
+import com.joaobueno13.nexo.domain.Totals
 import com.joaobueno13.nexo.domain.isValidName
 import com.joaobueno13.nexo.domain.searchable
 import java.io.IOException
@@ -31,6 +32,9 @@ interface FileRepository {
      * Emite uma lista por pasta lida, mesmo vazia. Subpastas sem permissão de leitura são puladas.
      */
     fun search(folder: Path, text: String, options: ListOptions): Flow<List<FileItem>>
+
+    /** Soma [items] e o conteúdo das pastas. Emite parciais, no máximo 2 por segundo, e o resultado. */
+    fun measure(items: List<FileItem>): Flow<Totals>
 
     /** As operações abaixo lançam [FileAlreadyExistsException] se o nome estiver ocupado. */
     @Throws(IOException::class)
@@ -69,6 +73,34 @@ class LocalFileRepository : FileRepository {
             items.filter { it.isDirectory && !Files.isSymbolicLink(it.path) }.forEach { pending.add(it.path) }
             emit(items.filter { wanted in searchable(it.name) }.sortedWith(order))
         }
+    }.flowOn(Dispatchers.IO)
+
+    override fun measure(items: List<FileItem>) = flow {
+        var totals = Totals()
+        val pending = ArrayDeque<Path>()
+        fun add(found: List<FileItem>) {
+            val (folders, files) = found.partition { it.isDirectory }
+            totals = totals.copy(
+                files = totals.files + files.size,
+                folders = totals.folders + folders.size,
+                size = totals.size + files.sumOf { it.size },
+            )
+            folders.filter { !Files.isSymbolicLink(it.path) }.forEach { pending.add(it.path) }
+        }
+        add(items)
+        var emittedAt = System.nanoTime()
+        while (pending.isNotEmpty()) {
+            try {
+                add(read(pending.removeFirst(), showHidden = true))
+            } catch (_: IOException) {
+                totals = totals.copy(unreadable = totals.unreadable + 1)
+            }
+            if (System.nanoTime() - emittedAt > PARTIAL_NANOS) {
+                emittedAt = System.nanoTime()
+                emit(totals)
+            }
+        }
+        emit(totals)
     }.flowOn(Dispatchers.IO)
 
     private suspend fun read(folder: Path, showHidden: Boolean): List<FileItem> = coroutineScope {
@@ -160,3 +192,4 @@ class LocalFileRepository : FileRepository {
 }
 
 private const val CHUNK_SIZE = 64
+private const val PARTIAL_NANOS = 500_000_000L

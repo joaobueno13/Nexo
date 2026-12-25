@@ -4,13 +4,17 @@ import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,12 +31,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.joaobueno13.nexo.R
+import java.text.NumberFormat
 
 @Composable
 internal fun NameDialog(
@@ -188,6 +194,70 @@ internal fun ExtractDialog(
         },
         dismissButton = if (info == null) null else ({ DialogButton(R.string.cancel, onClick = onDismiss) }),
     )
+}
+
+@Composable
+internal fun PropertiesDialog(properties: Properties, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val items = properties.items
+    val totals = properties.totals
+    val item = items.singleOrNull()
+    val size = stringResource(
+        R.string.size_exact,
+        Formatter.formatFileSize(context, totals.size),
+        NumberFormat.getIntegerInstance().format(totals.size),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(item?.name ?: pluralStringResource(R.plurals.selected, items.size, items.size)) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Property(R.string.location, items.first().path.parent.toString())
+                if (item != null) {
+                    Property(
+                        R.string.sort_type,
+                        when {
+                            item.isDirectory -> stringResource(R.string.folder)
+                            else -> mimeType(item.name) ?: stringResource(R.string.unknown_type)
+                        },
+                    )
+                    Property(R.string.sort_date, formatDate(context, item.modifiedMillis))
+                }
+                if (item == null || item.isDirectory) {
+                    // A própria pasta não faz parte do conteúdo dela.
+                    val folders = if (item == null) totals.folders else (totals.folders - 1).coerceAtLeast(0)
+                    Property(
+                        R.string.contents,
+                        stringResource(
+                            R.string.file_details,
+                            pluralStringResource(R.plurals.files, totals.files, totals.files),
+                            pluralStringResource(R.plurals.folders, folders, folders),
+                        ),
+                    )
+                }
+                Property(R.string.sort_size, size)
+                if (totals.unreadable > 0) {
+                    Text(pluralStringResource(R.plurals.unreadable, totals.unreadable, totals.unreadable))
+                }
+                if (properties.counting) {
+                    Text(stringResource(R.string.counting))
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = { DialogButton(R.string.ok, onClick = onDismiss) },
+    )
+}
+
+@Composable
+private fun Property(label: Int, value: String) {
+    Column(Modifier.semantics(mergeDescendants = true) {}) {
+        Text(stringResource(label), style = MaterialTheme.typography.labelMedium)
+        SelectionContainer { Text(value) }
+    }
 }
 
 @Composable
