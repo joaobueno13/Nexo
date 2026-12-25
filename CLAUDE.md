@@ -98,7 +98,7 @@ Cada etapa só começa depois que a anterior for testada e aprovada.
 - [x] 1. Projeto base, permissão de armazenamento e listagem
 - [x] 2. Navegação, caminho clicável e duas abas
 - [x] 3. Criar, renomear e lixeira
-- [ ] 4. Copiar e mover, com fila, serviço e conflitos
+- [x] 4. Copiar e mover, com fila, serviço e conflitos
 - [ ] 5. ZIP
 - [ ] 6. 7z, TAR e extração de RAR
 - [ ] 7. Busca, ordenação, miniaturas e "abrir com"

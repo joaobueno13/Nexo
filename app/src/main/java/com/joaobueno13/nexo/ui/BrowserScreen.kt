@@ -85,6 +85,8 @@ fun BrowserScreen(viewModel: BrowserViewModel, queue: OperationQueue, onOpenTras
     ReportSnackbar(state.report, snackbar, viewModel)
     state.nameDialog?.let { NameDialog(it, state.busy, viewModel::confirmName, viewModel::dismissNameDialog) }
 
+    state.extract?.let { ExtractDialog(it, state.busy, viewModel::confirmExtract, viewModel::dismissExtract) }
+
     state.conflict?.let { prompt ->
         key(prompt.current) { ConflictDialog(prompt, viewModel::resolveConflict, viewModel::cancelConflicts) }
     }
@@ -150,6 +152,7 @@ fun BrowserScreen(viewModel: BrowserViewModel, queue: OperationQueue, onOpenTras
                             tab.visit.scroll,
                             padding,
                             onOpenFolder = viewModel::open,
+                            onOpenFile = viewModel::openFile,
                             onToggle = viewModel::toggleSelection,
                         )
                     }
@@ -262,6 +265,7 @@ private fun FileList(
     scroll: LazyListState,
     padding: PaddingValues,
     onOpenFolder: (Path) -> Unit,
+    onOpenFile: (FileItem) -> Unit,
     onToggle: (Path) -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = padding) {
@@ -274,6 +278,8 @@ private fun FileList(
                         onToggle(item.path)
                     } else if (item.isDirectory) {
                         onOpenFolder(item.path)
+                    } else {
+                        onOpenFile(item)
                     }
                 },
                 onLongClick = { onToggle(item.path) },
@@ -371,8 +377,35 @@ private fun SelectionBar(count: Int, enabled: Boolean, viewModel: BrowserViewMod
         )
         IconAction(R.drawable.ic_copy, R.string.copy, enabled) { viewModel.copySelection(move = false) }
         IconAction(R.drawable.ic_move, R.string.move, enabled) { viewModel.copySelection(move = true) }
-        if (count == 1) IconAction(R.drawable.ic_edit, R.string.rename, enabled, viewModel::askRename)
         IconAction(R.drawable.ic_delete, R.string.move_to_trash, enabled, viewModel::trashSelection)
+        MoreActions(count, enabled, viewModel)
+    }
+}
+
+/** O que não cabe em telas estreitas. */
+@Composable
+private fun MoreActions(count: Int, enabled: Boolean, viewModel: BrowserViewModel) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconAction(R.drawable.ic_more, R.string.more_actions, enabled) { expanded = true }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            if (count == 1) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.rename)) },
+                    onClick = {
+                        expanded = false
+                        viewModel.askRename()
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.compress)) },
+                onClick = {
+                    expanded = false
+                    viewModel.askCompress()
+                },
+            )
+        }
     }
 }
 

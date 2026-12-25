@@ -11,8 +11,8 @@ android {
         applicationId = "com.joaobueno13.nexo"
         minSdk = 30
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
     }
 
     buildTypes {
@@ -32,6 +32,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.activity.compose)
+    implementation(libs.zip4j)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

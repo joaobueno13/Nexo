@@ -8,15 +8,14 @@ import com.joaobueno13.nexo.domain.FileItem
 import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.OperationResult
 import com.joaobueno13.nexo.domain.isSystemFolder
-import com.joaobueno13.nexo.domain.numberedName
 import com.joaobueno13.nexo.operations.OperationControl
 import com.joaobueno13.nexo.operations.OperationJournal
 import com.joaobueno13.nexo.operations.OperationStopped
+import com.joaobueno13.nexo.operations.PART_PREFIX
 import com.joaobueno13.nexo.operations.PART_SUFFIX
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
-import java.nio.file.AccessDeniedException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.DirectoryIteratorException
 import java.nio.file.DirectoryNotEmptyException
@@ -24,7 +23,6 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -197,7 +195,7 @@ class LocalTransferRepository(
             target: Path,
             replace: Boolean,
         ) {
-            val part = target.resolveSibling(".nexo-${UUID.randomUUID()}$PART_SUFFIX")
+            val part = target.resolveSibling("$PART_PREFIX${UUID.randomUUID()}$PART_SUFFIX")
             journal.partCreated(part)
             try {
                 writePart(source, before.size(), part)
@@ -210,7 +208,7 @@ class LocalTransferRepository(
                 ) {
                     throw Refused(FailureReason.CHANGED)
                 }
-                keepDate(part, before)
+                keepDate(part, before.lastModifiedTime())
                 control.check()
                 // Sem REPLACE_EXISTING: destino ocupado neste meio-tempo não é sobrescrito.
                 install(target, replace) { Files.move(part, target) }
@@ -264,14 +262,6 @@ class LocalTransferRepository(
             buffer.flip()
         }
 
-        private fun keepDate(part: Path, attributes: BasicFileAttributes) {
-            try {
-                Files.setLastModifiedTime(part, attributes.lastModifiedTime())
-            } catch (_: IOException) {
-                // Nem todo cartão aceita; a data não justifica perder a cópia.
-            }
-        }
-
         /** Ao substituir, o antigo vai para a lixeira e volta se o novo não puder ser posto no lugar. */
         private suspend fun install(target: Path, replace: Boolean, put: () -> Unit) {
             if (!replace) return put()
@@ -320,27 +310,9 @@ class LocalTransferRepository(
         }
     }
 
-    private class Refused(val reason: FailureReason) : IOException(reason.name)
-
-    private fun reasonOf(e: IOException): FailureReason = when {
-        e is Refused -> e.reason
-        e is AccessDeniedException -> FailureReason.ACCESS_DENIED
-        e is NoSuchFileException -> FailureReason.NOT_FOUND
-        e is FileAlreadyExistsException -> FailureReason.CONFLICT
-        e.message.orEmpty().let { "ENOSPC" in it || "No space left" in it } -> FailureReason.NO_SPACE
-        else -> FailureReason.OTHER
-    }
-
     /** Compara pelo arquivo, não pelo texto: o armazenamento não diferencia maiúsculas. */
     private fun isInside(path: Path, folder: Path): Boolean =
         generateSequence(path) { it.parent }.any { exists(it) && Files.isSameFile(it, folder) }
-
-    private fun freeName(wanted: Path, isDirectory: Boolean): Path =
-        generateSequence(1) { it + 1 }
-            .map { wanted.resolveSibling(numberedName(wanted.fileName.toString(), it, isDirectory)) }
-            .first { !exists(it) }
-
-    private fun exists(path: Path) = Files.exists(path, NOFOLLOW_LINKS)
 
     private fun attributesOrNull(path: Path): BasicFileAttributes? =
         try {

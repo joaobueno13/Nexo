@@ -1,5 +1,7 @@
 package com.joaobueno13.nexo.operations
 
+import com.joaobueno13.nexo.data.deleteTree
+import com.joaobueno13.nexo.data.exists
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -42,10 +44,12 @@ class OperationJournal(private val folder: Path) {
     private fun removePart(record: Path) {
         try {
             val part = Paths.get(String(Files.readAllBytes(record)))
-            if (part.fileName.toString().endsWith(PART_SUFFIX)) {
+            val name = part.fileName.toString()
+            if (name.startsWith(PART_PREFIX) && name.endsWith(PART_SUFFIX)) {
                 // Com o cartão fora do aparelho o registro fica, para limpar quando ele voltar.
                 if (!Files.isDirectory(part.parent)) return
-                Files.deleteIfExists(part)
+                // Uma extração deixa uma pasta inteira.
+                if (exists(part)) deleteTree(part)
             }
             Files.delete(record)
         } catch (_: IOException) {
@@ -54,4 +58,5 @@ class OperationJournal(private val folder: Path) {
     }
 }
 
+const val PART_PREFIX = ".nexo-"
 const val PART_SUFFIX = ".part"

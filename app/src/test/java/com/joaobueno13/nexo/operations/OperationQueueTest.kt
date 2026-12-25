@@ -1,5 +1,6 @@
 package com.joaobueno13.nexo.operations
 
+import com.joaobueno13.nexo.data.LocalArchiveRepository
 import com.joaobueno13.nexo.data.LocalTransferRepository
 import com.joaobueno13.nexo.data.LocalTrashRepository
 import com.joaobueno13.nexo.domain.FailureReason
@@ -25,7 +26,7 @@ class OperationQueueTest {
 
     private fun CoroutineScope.queue(): OperationQueue {
         val journal = OperationJournal(journalFolder.toPath())
-        return OperationQueue(LocalTransferRepository(trash, journal), trash, journal, this) { starts++ }
+        return OperationQueue(LocalTransferRepository(trash, journal), LocalArchiveRepository(journal), trash, journal, this) { starts++ }
     }
 
     private fun copy(source: File, target: File) =
@@ -75,7 +76,9 @@ class OperationQueueTest {
 
     @Test
     fun `apos interrupcao limpa so o que o app registrou e avisa`() = runBlocking {
-        val mine = temp.newFile(".nexo-1.part")
+        val mine = temp.newFolder(".nexo-1.part")
+        File(mine, "pasta").mkdir()
+        File(mine, "pasta/a.txt").writeText("x")
         val other = temp.newFile("download.part")
         val document = temp.newFile("documento.txt")
         OperationJournal(journalFolder.toPath()).apply {

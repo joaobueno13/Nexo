@@ -1,10 +1,13 @@
 package com.joaobueno13.nexo.ui
 
+import com.joaobueno13.nexo.data.ArchiveRepository
 import com.joaobueno13.nexo.data.FileRepository
 import com.joaobueno13.nexo.data.TransferRepository
 import com.joaobueno13.nexo.data.TrashRepository
+import com.joaobueno13.nexo.domain.ArchiveInfo
 import com.joaobueno13.nexo.domain.Conflict
 import com.joaobueno13.nexo.domain.ConflictChoice
+import com.joaobueno13.nexo.domain.FailureReason
 import com.joaobueno13.nexo.domain.FileItem
 import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.TrashItem
@@ -46,6 +49,7 @@ class BrowserViewModelTest {
     private val trash = FakeTrash()
     private var conflicting = emptySet<Path>()
     private val queued = mutableListOf<Operation>()
+    private var archiveInfo: ArchiveInfo? = null
 
     private fun change(description: String) {
         changeError?.let { throw it }
@@ -92,6 +96,12 @@ class BrowserViewModelTest {
             override suspend fun findConflicts(sources: List<Path>, targetFolder: Path) =
                 sources.filter { it in conflicting }.map { Conflict(item(it), item(targetFolder.resolve(it.fileName))) }
             override suspend fun transfer(request: Operation.Transfer, control: OperationControl) = error("na fila")
+        },
+        object : ArchiveRepository {
+            override suspend fun inspect(archive: Path) = archiveInfo ?: throw IOException("x")
+            override suspend fun acceptsPassword(archive: Path, password: String) = password == "certa"
+            override suspend fun compress(request: Operation.Compress, control: OperationControl) = error("na fila")
+            override suspend fun extract(request: Operation.Extract, control: OperationControl) = error("na fila")
         },
         { queued.add(it) },
         internal,
@@ -325,5 +335,53 @@ class BrowserViewModelTest {
         vm.cancelConflicts()
         assertTrue(queued.isEmpty())
         assertEquals(listOf(a), vm.state.value.clipboard?.paths)
+    }
+
+    @Test
+    fun `compactar completa a extensao e recusa nome existente`() {
+        val vm = viewModel { listOf(item(it.resolve("a.txt")), item(it.resolve("Fotos.zip"))) }
+        vm.refresh()
+        vm.toggleSelection(root.resolve("a.txt"))
+        vm.askCompress()
+        assertEquals("a", (vm.state.value.nameDialog?.request as NameRequest.Compress).suggestion)
+
+        vm.confirmName("fotos")
+        assertEquals(NameError.EXISTS, vm.state.value.nameDialog?.error)
+        vm.confirmName("")
+        assertEquals(NameError.INVALID, vm.state.value.nameDialog?.error)
+        assertTrue(queued.isEmpty())
+
+        vm.confirmName("novo", "segredo")
+        assertEquals(
+            listOf(Operation.Compress(listOf(root.resolve("a.txt")), root.resolve("novo.zip"), "segredo")),
+            queued,
+        )
+        assertNull(vm.state.value.nameDialog)
+        assertTrue(vm.active.selection.isEmpty())
+    }
+
+    @Test
+    fun `zip com senha so entra na fila com a senha certa`() {
+        val vm = viewModel()
+        val zip = item(root.resolve("a.zip"))
+        archiveInfo = ArchiveInfo(1, 1, encrypted = true)
+        vm.openFile(zip)
+        vm.confirmExtract("errada")
+        assertEquals(FailureReason.WRONG_PASSWORD, vm.state.value.extract?.error)
+        assertTrue(queued.isEmpty())
+        vm.confirmExtract("certa")
+        assertEquals(listOf<Operation>(Operation.Extract(zip.path, "certa")), queued)
+        assertNull(vm.state.value.extract)
+    }
+
+    @Test
+    fun `zip ilegivel informa e nao extrai`() {
+        val vm = viewModel()
+        vm.openFile(item(root.resolve("a.txt")))
+        assertNull(vm.state.value.extract)
+        vm.openFile(item(root.resolve("a.zip")))
+        assertEquals(FailureReason.OTHER, vm.state.value.extract?.error)
+        vm.confirmExtract("")
+        assertTrue(queued.isEmpty())
     }
 }

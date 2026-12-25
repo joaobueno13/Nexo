@@ -1,5 +1,6 @@
 package com.joaobueno13.nexo.operations
 
+import com.joaobueno13.nexo.data.ArchiveRepository
 import com.joaobueno13.nexo.data.TransferRepository
 import com.joaobueno13.nexo.data.TrashRepository
 import com.joaobueno13.nexo.domain.Failure
@@ -37,6 +38,7 @@ data class QueueState(
 /** Vive no processo, não na tela. Quem executa é o serviço, chamando [runNext]. */
 class OperationQueue(
     private val transfers: TransferRepository,
+    private val archives: ArchiveRepository,
     private val trash: TrashRepository,
     private val journal: OperationJournal,
     scope: CoroutineScope,
@@ -98,6 +100,8 @@ class OperationQueue(
                 try {
                     when (operation) {
                         is Operation.Transfer -> transfers.transfer(operation, control)
+                        is Operation.Compress -> archives.compress(operation, control)
+                        is Operation.Extract -> archives.extract(operation, control)
                         is Operation.Delete -> delete(operation, control)
                     }
                 } finally {
@@ -137,6 +141,8 @@ class OperationQueue(
 
     private fun failuresFor(operation: Operation, reason: FailureReason): List<Failure> = when (operation) {
         is Operation.Transfer -> operation.sources.map { Failure(it.fileName.toString(), reason) }
+        is Operation.Compress -> listOf(Failure(operation.target.fileName.toString(), reason))
+        is Operation.Extract -> listOf(Failure(operation.archive.fileName.toString(), reason))
         is Operation.Delete -> operation.items.map { Failure(it.name, reason) }
     }
 

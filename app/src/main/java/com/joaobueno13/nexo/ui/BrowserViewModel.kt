@@ -3,11 +3,15 @@ package com.joaobueno13.nexo.ui
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.joaobueno13.nexo.data.ArchiveRepository
 import com.joaobueno13.nexo.data.FileRepository
 import com.joaobueno13.nexo.data.TransferRepository
 import com.joaobueno13.nexo.data.TrashRepository
+import com.joaobueno13.nexo.data.reasonOf
+import com.joaobueno13.nexo.domain.ArchiveInfo
 import com.joaobueno13.nexo.domain.Conflict
 import com.joaobueno13.nexo.domain.ConflictChoice
+import com.joaobueno13.nexo.domain.FailureReason
 import com.joaobueno13.nexo.domain.FileItem
 import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.TrashItem
@@ -15,6 +19,7 @@ import com.joaobueno13.nexo.domain.Volume
 import com.joaobueno13.nexo.domain.containing
 import com.joaobueno13.nexo.domain.isSystemFolder
 import com.joaobueno13.nexo.domain.isValidName
+import com.joaobueno13.nexo.domain.isZip
 import java.io.IOException
 import java.nio.file.AccessDeniedException
 import java.nio.file.FileAlreadyExistsException
@@ -52,6 +57,9 @@ data class TabState(
 sealed interface NameRequest {
     data class Create(val parent: Path, val isFolder: Boolean) : NameRequest
     data class Rename(val item: FileItem) : NameRequest
+
+    /** Os itens estão todos em [parent]; [suggestion] vem sem a extensão. */
+    data class Compress(val parent: Path, val sources: List<Path>, val suggestion: String) : NameRequest
 }
 
 enum class NameError { INVALID, EXISTS, FAILED }
@@ -70,6 +78,9 @@ data class ConflictPrompt(val operation: Operation.Transfer, val conflicts: List
     val remaining get() = conflicts.size
 }
 
+/** Um ZIP tocado pelo usuário. Sem [info], [error] diz por que não foi possível ler. */
+data class ExtractPrompt(val archive: FileItem, val info: ArchiveInfo?, val error: FailureReason? = null)
+
 data class BrowserState(
     val tabs: List<TabState>,
     val activeTab: Int,
@@ -79,6 +90,7 @@ data class BrowserState(
     val busy: Boolean = false,
     val clipboard: Clipboard? = null,
     val conflict: ConflictPrompt? = null,
+    val extract: ExtractPrompt? = null,
 ) {
     val active: TabState get() = tabs[activeTab]
 }
@@ -87,6 +99,7 @@ class BrowserViewModel(
     private val repository: FileRepository,
     private val trash: TrashRepository,
     private val transfers: TransferRepository,
+    private val archives: ArchiveRepository,
     private val enqueue: (Operation) -> Unit,
     private val internalStorage: Volume,
     private val removableVolumes: suspend () -> List<Volume>,
@@ -147,10 +160,13 @@ class BrowserViewModel(
     fun askNewName(isFolder: Boolean) =
         showNameDialog(NameRequest.Create(_state.value.active.folder, isFolder))
 
-    fun askRename() {
+    private fun selectedItems(): List<FileItem> {
         val tab = _state.value.active
-        val item = (tab.content as? FolderContent.Loaded)?.items?.find { it.path == tab.selection.singleOrNull() }
-        if (item == null) return
+        return (tab.content as? FolderContent.Loaded)?.items.orEmpty().filter { it.path in tab.selection }
+    }
+
+    fun askRename() {
+        val item = selectedItems().singleOrNull() ?: return
         if (_state.value.volumes.any { isSystemFolder(item.path, it.root) }) {
             showReport(emptyList(), listOf(item.name))
         } else {
@@ -158,11 +174,25 @@ class BrowserViewModel(
         }
     }
 
+    fun askCompress() {
+        val items = selectedItems()
+        val folder = _state.value.active.folder
+        val only = items.singleOrNull()
+        val suggestion = when {
+            items.isEmpty() -> return
+            only == null -> folder.fileName.toString()
+            only.isDirectory -> only.name
+            else -> only.name.substringBeforeLast('.')
+        }
+        showNameDialog(NameRequest.Compress(folder, items.map { it.path }, suggestion))
+    }
+
     fun dismissNameDialog() = _state.update { it.copy(nameDialog = null) }
 
-    fun confirmName(text: String) {
+    fun confirmName(text: String, password: String = "") {
         val request = _state.value.nameDialog?.request ?: return
-        val name = text.trim()
+        val typed = text.trim()
+        val name = if (request is NameRequest.Compress && typed.isNotEmpty() && !isZip(typed)) "$typed.zip" else typed
         if (!isValidName(name)) return showNameDialog(request, NameError.INVALID)
         runOperation {
             try {
@@ -174,6 +204,15 @@ class BrowserViewModel(
                             repository.createFile(request.parent, name)
                         }
                     is NameRequest.Rename -> repository.rename(request.item.path, name)
+                    is NameRequest.Compress -> {
+                        // O armazenamento não diferencia maiúsculas.
+                        if (repository.list(request.parent).any { it.name.equals(name, ignoreCase = true) }) {
+                            throw FileAlreadyExistsException(name)
+                        }
+                        val target = request.parent.resolve(name)
+                        enqueue(Operation.Compress(request.sources, target, password.ifEmpty { null }))
+                        clearSelection()
+                    }
                 }
                 dismissNameDialog()
             } catch (_: FileAlreadyExistsException) {
@@ -232,6 +271,36 @@ class BrowserViewModel(
         _state.update { it.copy(conflict = null, clipboard = null) }
         enqueue(prompt.operation)
     }
+
+    /** Por enquanto só ZIP abre; os demais tipos vêm com o "abrir com". */
+    fun openFile(item: FileItem) {
+        if (!isZip(item.name)) return
+        runOperation {
+            val prompt = try {
+                ExtractPrompt(item, archives.inspect(item.path))
+            } catch (e: IOException) {
+                ExtractPrompt(item, null, reasonOf(e))
+            }
+            _state.update { it.copy(extract = prompt) }
+        }
+    }
+
+    fun confirmExtract(password: String) {
+        val prompt = _state.value.extract ?: return
+        val encrypted = prompt.info?.encrypted ?: return
+        val path = prompt.archive.path
+        runOperation {
+            if (encrypted && !archives.acceptsPassword(path, password)) {
+                // Se o usuário fechou a janela durante a conferência, ela não volta.
+                _state.update { it.copy(extract = it.extract?.copy(error = FailureReason.WRONG_PASSWORD)) }
+            } else if (_state.value.extract != null) {
+                dismissExtract()
+                enqueue(Operation.Extract(path, password.takeIf { encrypted }))
+            }
+        }
+    }
+
+    fun dismissExtract() = _state.update { it.copy(extract = null) }
 
     fun undoTrash() {
         val items = _state.value.report?.trashed ?: return

@@ -82,6 +82,20 @@
     <string name="replace">Substituir</string>
     <string name="skip">Pular</string>
 
+    <string name="more_actions">Mais ações</string>
+    <string name="compress">Compactar</string>
+    <string name="password">Senha</string>
+    <string name="password_optional">Senha (opcional)</string>
+    <string name="password_warning">Sem a senha não há como recuperar o conteúdo. Os nomes dos arquivos continuam visíveis</string>
+    <string name="password_wrong">Senha incorreta</string>
+    <string name="extract">Extrair</string>
+    <string name="extract_hint">Será criada uma pasta nova ao lado do ZIP. Nada é sobrescrito.</string>
+    <string name="cannot_open">Não foi possível abrir: %1$s</string>
+    <plurals name="archive_details">
+        <item quantity="one">%1$d arquivo · %2$s depois de extraído</item>
+        <item quantity="other">%1$d arquivos · %2$s depois de extraídos</item>
+    </plurals>
+
     <string name="operations">Operações com arquivos</string>
     <plurals name="copying">
         <item quantity="one">Copiando %d item</item>
@@ -91,6 +105,11 @@
         <item quantity="one">Movendo %d item</item>
         <item quantity="other">Movendo %d itens</item>
     </plurals>
+    <plurals name="compressing">
+        <item quantity="one">Compactando %d item</item>
+        <item quantity="other">Compactando %d itens</item>
+    </plurals>
+    <string name="extracting">Extraindo %1$s</string>
     <plurals name="deleting">
         <item quantity="one">Excluindo %d item</item>
         <item quantity="other">Excluindo %d itens</item>
@@ -110,6 +129,14 @@
     <plurals name="moved">
         <item quantity="one">%d item movido</item>
         <item quantity="other">%d itens movidos</item>
+    </plurals>
+    <plurals name="compressed">
+        <item quantity="one">%d item compactado</item>
+        <item quantity="other">%d itens compactados</item>
+    </plurals>
+    <plurals name="extracted">
+        <item quantity="one">%d arquivo extraído</item>
+        <item quantity="other">%d arquivos extraídos</item>
     </plurals>
     <plurals name="deleted_forever">
         <item quantity="one">%d item excluído de vez</item>
@@ -132,9 +159,13 @@
     <string name="failure_not_found">não foi encontrado</string>
     <string name="failure_access_denied">o Android não permitiu o acesso</string>
     <string name="failure_unsupported">atalhos e arquivos especiais não são copiados</string>
+    <string name="failure_corrupt">está corrompido ou não pôde ser lido</string>
+    <string name="failure_format">usa um formato que o Nexo ainda não abre</string>
+    <string name="failure_wrong_password">senha incorreta ou conteúdo corrompido</string>
+    <string name="failure_unsafe_name">recusado: o nome aponta para fora da pasta</string>
     <string name="failure_stopped">cancelado antes de terminar</string>
     <string name="failure_time_limit">o Android encerrou o tempo permitido em segundo plano</string>
     <string name="failure_other">falhou; o original foi mantido</string>
     <string name="interrupted_title">Operação interrompida</string>
-    <string name="interrupted_text">O Nexo foi encerrado durante uma operação. As cópias incompletas foram removidas. Confira a origem e o destino e repita o que faltou.</string>
+    <string name="interrupted_text">O Nexo foi encerrado durante uma operação. Os arquivos incompletos foram removidos. Confira a origem e o destino e repita o que faltou.</string>
 </resources>

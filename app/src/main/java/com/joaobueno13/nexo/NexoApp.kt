@@ -2,6 +2,7 @@ package com.joaobueno13.nexo
 
 import android.app.Application
 import android.content.Intent
+import com.joaobueno13.nexo.data.LocalArchiveRepository
 import com.joaobueno13.nexo.data.LocalTransferRepository
 import com.joaobueno13.nexo.data.LocalTrashRepository
 import com.joaobueno13.nexo.operations.OperationJournal
@@ -14,7 +15,8 @@ class NexoApp : Application() {
     val trash = LocalTrashRepository()
     private val journal by lazy { OperationJournal(filesDir.toPath().resolve("operacoes")) }
     val transfers by lazy { LocalTransferRepository(trash, journal) }
-    val queue by lazy { OperationQueue(transfers, trash, journal, MainScope(), ::startOperations) }
+    val archives by lazy { LocalArchiveRepository(journal) }
+    val queue by lazy { OperationQueue(transfers, archives, trash, journal, MainScope(), ::startOperations) }
 
     var isOnScreen = false
 

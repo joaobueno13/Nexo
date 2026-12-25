@@ -1,5 +1,6 @@
 package com.joaobueno13.nexo.ui
 
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -20,9 +21,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.joaobueno13.nexo.R
@@ -31,13 +35,14 @@ import com.joaobueno13.nexo.R
 internal fun NameDialog(
     dialog: NameDialog,
     busy: Boolean,
-    onConfirm: (String) -> Unit,
+    onConfirm: (name: String, password: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val request = dialog.request
     val initial = when (request) {
         is NameRequest.Create -> if (request.isFolder) "" else stringResource(R.string.default_file_name)
         is NameRequest.Rename -> request.item.name
+        is NameRequest.Compress -> "${request.suggestion}.zip"
     }
     var value by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         // Deixa a extensão fora do trecho marcado, para não ser trocada por engano.
@@ -46,6 +51,8 @@ internal fun NameDialog(
         val end = if (isFolder || dot < 0 || (dot == 0 && request is NameRequest.Rename)) initial.length else dot
         mutableStateOf(TextFieldValue(initial, TextRange(0, end)))
     }
+    // Fora do rememberSaveable: a senha não deve ir para o estado guardado pelo Android.
+    var password by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -58,25 +65,108 @@ internal fun NameDialog(
     val title = when (request) {
         is NameRequest.Create -> if (request.isFolder) R.string.new_folder else R.string.new_file
         is NameRequest.Rename -> R.string.rename
+        is NameRequest.Compress -> R.string.compress
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(title)) },
         text = {
-            OutlinedTextField(
-                value,
-                onValueChange = { value = it },
-                modifier = Modifier.focusRequester(focus),
-                label = { Text(stringResource(R.string.name)) },
-                supportingText = hint?.let { { Text(stringResource(it)) } },
-                isError = dialog.error != null,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onConfirm(value.text) }),
-            )
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value,
+                    onValueChange = { value = it },
+                    modifier = Modifier.focusRequester(focus),
+                    label = { Text(stringResource(R.string.name)) },
+                    supportingText = hint?.let { { Text(stringResource(it)) } },
+                    isError = dialog.error != null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onConfirm(value.text, password) }),
+                )
+                if (request is NameRequest.Compress) {
+                    PasswordField(
+                        password,
+                        R.string.password_optional,
+                        if (password.isEmpty()) null else R.string.password_warning,
+                        onChange = { password = it },
+                        onDone = { onConfirm(value.text, password) },
+                    )
+                }
+            }
         },
-        confirmButton = { DialogButton(R.string.ok, enabled = !busy) { onConfirm(value.text) } },
+        confirmButton = { DialogButton(R.string.ok, enabled = !busy) { onConfirm(value.text, password) } },
         dismissButton = { DialogButton(R.string.cancel, onClick = onDismiss) },
+    )
+}
+
+/** Texto à vista: errar a senha ao criar um ZIP deixaria o conteúdo inacessível. */
+@Composable
+private fun PasswordField(
+    password: String,
+    label: Int,
+    hint: Int?,
+    onChange: (String) -> Unit,
+    onDone: () -> Unit,
+    isError: Boolean = false,
+) {
+    OutlinedTextField(
+        password,
+        onValueChange = onChange,
+        label = { Text(stringResource(label)) },
+        supportingText = hint?.let { { Text(stringResource(it)) } },
+        isError = isError,
+        singleLine = true,
+        // O teclado de senha não sugere nem aprende o que foi digitado.
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+    )
+}
+
+@Composable
+internal fun ExtractDialog(
+    prompt: ExtractPrompt,
+    busy: Boolean,
+    onExtract: (password: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    val info = prompt.info
+    val canExtract = info != null && !busy && !(info.encrypted && password.isEmpty())
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(prompt.archive.name) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (info == null) {
+                    prompt.error?.let { Text(stringResource(R.string.cannot_open, stringResource(it.message))) }
+                } else {
+                    val size = Formatter.formatShortFileSize(LocalContext.current, info.size)
+                    Text(pluralStringResource(R.plurals.archive_details, info.files, info.files, size))
+                    Text(stringResource(R.string.extract_hint))
+                    if (info.encrypted) {
+                        PasswordField(
+                            password,
+                            R.string.password,
+                            if (prompt.error == null) null else R.string.password_wrong,
+                            onChange = { password = it },
+                            onDone = { if (canExtract) onExtract(password) },
+                            isError = prompt.error != null,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (info == null) {
+                DialogButton(R.string.ok, onClick = onDismiss)
+            } else {
+                DialogButton(R.string.extract, canExtract) { onExtract(password) }
+            }
+        },
+        dismissButton = if (info == null) null else ({ DialogButton(R.string.cancel, onClick = onDismiss) }),
     )
 }
 

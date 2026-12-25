@@ -20,6 +20,15 @@ sealed interface Operation {
         override val count get() = sources.size
     }
 
+    /** Os itens de [sources] estão todos na mesma pasta. */
+    data class Compress(val sources: List<Path>, val target: Path, val password: String?) : Operation {
+        override val count get() = sources.size
+    }
+
+    data class Extract(val archive: Path, val password: String?) : Operation {
+        override val count get() = 1
+    }
+
     data class Delete(val items: List<TrashItem>) : Operation {
         override val count get() = items.size
     }
@@ -27,13 +36,17 @@ sealed interface Operation {
 
 enum class FailureReason {
     CONFLICT, NO_SPACE, INSIDE_ITSELF, SAME_FOLDER, SYSTEM_FOLDER, CHANGED, VERIFY_FAILED,
-    NOT_FOUND, ACCESS_DENIED, UNSUPPORTED, STOPPED, TIME_LIMIT, OTHER,
+    NOT_FOUND, ACCESS_DENIED, UNSUPPORTED, CORRUPT, FORMAT, WRONG_PASSWORD, UNSAFE_NAME,
+    STOPPED, TIME_LIMIT, OTHER,
 }
 
 data class Failure(val name: String, val reason: FailureReason)
 
-/** [done] e [skipped] contam os itens escolhidos pelo usuário, não o conteúdo das pastas. */
+/** [done] e [skipped] contam os itens escolhidos pelo usuário, não o conteúdo das pastas; na extração, arquivos. */
 data class OperationResult(val done: Int, val skipped: Int, val failures: List<Failure>)
 
-/** Bytes numa cópia; itens numa exclusão. [total] zero significa que ainda não se sabe. */
+/** [encrypted] se algum arquivo precisa de senha. [size] é o declarado, já descompactado. */
+data class ArchiveInfo(val files: Int, val size: Long, val encrypted: Boolean)
+
+/** Bytes; itens numa exclusão. [total] zero significa que ainda não se sabe. */
 data class Progress(val done: Long, val total: Long, val name: String)

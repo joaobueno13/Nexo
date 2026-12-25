@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
                     LocalFileRepository(),
                     app.trash,
                     app.transfers,
+                    app.archives,
                     app.queue::enqueue,
                     Volume(
                         Environment.getExternalStorageDirectory().toPath(),

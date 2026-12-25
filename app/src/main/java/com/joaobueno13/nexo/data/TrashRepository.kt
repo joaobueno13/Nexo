@@ -6,12 +6,10 @@ import com.joaobueno13.nexo.domain.isSystemFolder
 import com.joaobueno13.nexo.domain.numberedName
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
-import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
@@ -165,26 +163,6 @@ class LocalTrashRepository : TrashRepository {
         // Pode já ter sido excluído por um pedido anterior na fila.
         if (Files.exists(item.content, NOFOLLOW_LINKS)) deleteTree(item.content, checkStopped)
         removeEmptyEntry(item.entry)
-    }
-
-    /** walkFileTree não segue links: apaga o link, nunca o destino. */
-    private fun deleteTree(root: Path, checkStopped: () -> Unit) {
-        Files.walkFileTree(
-            root,
-            object : SimpleFileVisitor<Path>() {
-                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    checkStopped()
-                    Files.delete(file)
-                    return FileVisitResult.CONTINUE
-                }
-
-                override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
-                    if (exc != null) throw exc
-                    Files.delete(dir)
-                    return FileVisitResult.CONTINUE
-                }
-            },
-        )
     }
 
     /** Files.delete recusa pasta com conteúdo, então nunca apaga um item guardado. */

@@ -102,14 +102,15 @@ internal fun OperationRow(state: QueueState, onStop: () -> Unit) {
     }
 }
 
-internal fun Operation.title(resources: Resources): String = resources.getQuantityString(
-    when (this) {
+internal fun Operation.title(resources: Resources): String {
+    val label = when (this) {
         is Operation.Transfer -> if (move) R.plurals.moving else R.plurals.copying
+        is Operation.Compress -> R.plurals.compressing
+        is Operation.Extract -> return resources.getString(R.string.extracting, archive.fileName.toString())
         is Operation.Delete -> R.plurals.deleting
-    },
-    count,
-    count,
-)
+    }
+    return resources.getQuantityString(label, count, count)
+}
 
 @Composable
 internal fun ConflictDialog(
@@ -191,6 +192,8 @@ private fun OutcomeReport(outcome: Outcome, onDismiss: () -> Unit) {
     val done = pluralStringResource(
         when (outcome.operation) {
             is Operation.Transfer -> if (outcome.operation.move) R.plurals.moved else R.plurals.copied
+            is Operation.Compress -> R.plurals.compressed
+            is Operation.Extract -> R.plurals.extracted
             is Operation.Delete -> R.plurals.deleted_forever
         },
         result.done,
@@ -221,7 +224,7 @@ private fun OutcomeReport(outcome: Outcome, onDismiss: () -> Unit) {
 
 private const val MAX_FAILURES = 100
 
-private val FailureReason.message: Int
+internal val FailureReason.message: Int
     get() = when (this) {
         FailureReason.CONFLICT -> R.string.failure_conflict
         FailureReason.NO_SPACE -> R.string.failure_no_space
@@ -233,6 +236,10 @@ private val FailureReason.message: Int
         FailureReason.NOT_FOUND -> R.string.failure_not_found
         FailureReason.ACCESS_DENIED -> R.string.failure_access_denied
         FailureReason.UNSUPPORTED -> R.string.failure_unsupported
+        FailureReason.CORRUPT -> R.string.failure_corrupt
+        FailureReason.FORMAT -> R.string.failure_format
+        FailureReason.WRONG_PASSWORD -> R.string.failure_wrong_password
+        FailureReason.UNSAFE_NAME -> R.string.failure_unsafe_name
         FailureReason.STOPPED -> R.string.failure_stopped
         FailureReason.TIME_LIMIT -> R.string.failure_time_limit
         FailureReason.OTHER -> R.string.failure_other
