@@ -47,8 +47,18 @@ fun archiveBaseName(name: String): String {
 
 private val RAR_PART = Regex("""\.part\d+$""", RegexOption.IGNORE_CASE)
 
+/** Em minúsculas e sem o ponto; vazia quando não há. */
+fun extension(name: String): String = name.substringAfterLast('.', "").lowercase()
+
+/** O tipo MIME que descreve todos: "image/png" e "image/jpeg" viram o tipo genérico de imagem. */
+fun commonType(types: List<String>): String {
+    types.distinct().singleOrNull()?.let { return it }
+    val family = types.map { it.substringBefore('/') }.distinct().singleOrNull() ?: "*"
+    return "$family/*"
+}
+
 /** Fotos, vídeos e afins: comprimir de novo gastaria bateria sem reduzir o tamanho. */
-fun isAlreadyCompressed(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in COMPRESSED
+fun isAlreadyCompressed(name: String): Boolean = extension(name) in COMPRESSED
 
 private val COMPRESSED = setOf(
     "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif",

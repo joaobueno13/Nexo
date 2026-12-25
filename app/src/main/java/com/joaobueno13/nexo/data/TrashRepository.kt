@@ -187,8 +187,9 @@ class LocalTrashRepository : TrashRepository {
         withContext(Dispatchers.IO) { trashMutex.withLock { block() } }
 
     private companion object {
-        const val TRASH_FOLDER = ".NexoLixeira"
         const val ORIGIN = "origem"
         const val CONTENT = "item"
     }
 }
+
+internal const val TRASH_FOLDER = ".NexoLixeira"

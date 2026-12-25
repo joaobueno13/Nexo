@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -31,6 +33,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -53,35 +56,56 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.joaobueno13.nexo.R
 import com.joaobueno13.nexo.domain.Crumb
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.ListOptions
+import com.joaobueno13.nexo.domain.SortKey
 import com.joaobueno13.nexo.domain.Volume
+import com.joaobueno13.nexo.domain.archiveFormat
 import com.joaobueno13.nexo.domain.breadcrumbs
 import com.joaobueno13.nexo.operations.OperationQueue
 import java.nio.file.Path
+import kotlinx.coroutines.launch
 
 @Composable
 fun BrowserScreen(viewModel: BrowserViewModel, queue: OperationQueue, onOpenTrash: () -> Unit) {
     val operations by queue.state.collectAsState()
     val state by viewModel.state.collectAsState()
     val tab = state.active
+    val search = state.search
     val selecting = tab.selection.isNotEmpty()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun openFile(item: FileItem) {
+        if (archiveFormat(item.name) != null) {
+            viewModel.openArchive(item)
+        } else {
+            scope.launch { openInOtherApp(context, item) }
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
-    BackHandler(enabled = selecting || tab.history.isNotEmpty(), onBack = viewModel::goBack)
+    BackHandler(enabled = search != null || selecting || tab.history.isNotEmpty(), onBack = viewModel::goBack)
     ReportSnackbar(state.report, snackbar, viewModel)
     state.nameDialog?.let { NameDialog(it, state.busy, viewModel::confirmName, viewModel::dismissNameDialog) }
 
@@ -100,15 +124,27 @@ fun BrowserScreen(viewModel: BrowserViewModel, queue: OperationQueue, onOpenTras
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     ),
                 ) {
-                    BrowserTabs(state, viewModel::selectTab)
-                    if (selecting) {
-                        SelectionBar(tab.selection.size, enabled = !state.busy, viewModel)
+                    if (search == null) BrowserTabs(state, viewModel::selectTab)
+                    if (search != null) {
+                        SearchBar(
+                            search,
+                            breadcrumbs(search.folder, state.volumes).last().name,
+                            viewModel::search,
+                            viewModel::stopSearch,
+                            viewModel::closeSearch,
+                        )
+                    } else if (selecting) {
+                        SelectionBar(viewModel.selectedItems(), tab.selection.size, enabled = !state.busy, viewModel)
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) {
                                 key(state.activeTab) {
                                     Breadcrumbs(tab.folder, state.volumes, viewModel::open)
                                 }
+                            }
+                            state.options?.let { options ->
+                                IconAction(R.drawable.ic_search, R.string.search, onClick = viewModel::openSearch)
+                                SortMenu(options, viewModel::changeOptions)
                             }
                             IconAction(R.drawable.ic_delete, R.string.trash, onClick = onOpenTrash)
                         }
@@ -118,7 +154,7 @@ fun BrowserScreen(viewModel: BrowserViewModel, queue: OperationQueue, onOpenTras
             }
         },
         bottomBar = {
-            val clipboard = state.clipboard
+            val clipboard = state.clipboard.takeIf { search == null }
             if (clipboard != null || operations.running != null) {
                 BottomPanel {
                     if (clipboard != null) {
@@ -130,11 +166,27 @@ fun BrowserScreen(viewModel: BrowserViewModel, queue: OperationQueue, onOpenTras
             }
         },
         floatingActionButton = {
-            if (!selecting && tab.content is FolderContent.Loaded) CreateButton(viewModel::askNewName)
+            if (!selecting && search == null && tab.content is FolderContent.Loaded) CreateButton(viewModel::askNewName)
         },
         snackbarHost = { SnackbarHost(snackbar) },
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
+        if (search != null) {
+            SearchResults(
+                search,
+                padding,
+                onOpen = { item ->
+                    if (item.isDirectory) {
+                        viewModel.closeSearch()
+                        viewModel.open(item.path)
+                    } else {
+                        openFile(item)
+                    }
+                },
+                onShowInFolder = viewModel::showInFolder,
+            )
+            return@Scaffold
+        }
         when (val content = tab.content) {
             FolderContent.Loading -> Centered(padding) {
                 val loading = stringResource(R.string.loading)
@@ -152,7 +204,7 @@ fun BrowserScreen(viewModel: BrowserViewModel, queue: OperationQueue, onOpenTras
                             tab.visit.scroll,
                             padding,
                             onOpenFolder = viewModel::open,
-                            onOpenFile = viewModel::openFile,
+                            onOpenFile = ::openFile,
                             onToggle = viewModel::toggleSelection,
                         )
                     }
@@ -250,7 +302,7 @@ private fun CrumbButton(
     }
 }
 
-private val FolderError.message: Int
+internal val FolderError.message: Int
     get() = when (this) {
         FolderError.ACCESS_DENIED -> R.string.error_access_denied
         FolderError.NOT_FOUND -> R.string.error_not_found
@@ -291,41 +343,36 @@ private fun FileList(
 }
 
 @Composable
-private fun FileRow(item: FileItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+internal fun FileRow(
+    item: FileItem,
+    onClick: () -> Unit,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    location: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val context = LocalContext.current
     val date = formatDate(context, item.modifiedMillis)
     ListItem(
         headlineContent = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
-            Text(
-                if (item.isDirectory) {
-                    date
-                } else {
-                    stringResource(
-                        R.string.file_details,
-                        Formatter.formatShortFileSize(context, item.size),
-                        date,
-                    )
-                },
-            )
-        },
-        leadingContent = {
-            Icon(
-                painterResource(
-                    when {
-                        selected -> R.drawable.ic_check
-                        item.isDirectory -> R.drawable.ic_folder
-                        else -> R.drawable.ic_file
+            Column {
+                if (location != null) Text(location, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (item.isDirectory) {
+                        date
+                    } else {
+                        stringResource(
+                            R.string.file_details,
+                            Formatter.formatShortFileSize(context, item.size),
+                            date,
+                        )
                     },
-                ),
-                contentDescription = stringResource(if (item.isDirectory) R.string.folder else R.string.file),
-                tint = if (selected || item.isDirectory) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
+                )
+            }
         },
+        leadingContent = { FileIcon(item, selected) },
+        trailingContent = trailing,
         colors = ListItemDefaults.colors(
             containerColor = if (selected) {
                 MaterialTheme.colorScheme.secondaryContainer
@@ -342,6 +389,44 @@ private fun FileRow(item: FileItem, selected: Boolean, onClick: () -> Unit, onLo
             ),
     )
 }
+
+@Composable
+private fun FileIcon(item: FileItem, selected: Boolean) {
+    val description = stringResource(if (item.isDirectory) R.string.folder else R.string.file)
+    Box(Modifier.size(THUMBNAIL_SIZE), contentAlignment = Alignment.Center) {
+        val image = if (!selected && remember(item) { hasThumbnail(item) }) {
+            thumbnail(item, with(LocalDensity.current) { THUMBNAIL_SIZE.roundToPx() })
+        } else {
+            null
+        }
+        if (image != null) {
+            Image(
+                image,
+                description,
+                Modifier.fillMaxSize().clip(MaterialTheme.shapes.small),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Icon(
+                painterResource(
+                    when {
+                        selected -> R.drawable.ic_check
+                        item.isDirectory -> R.drawable.ic_folder
+                        else -> R.drawable.ic_file
+                    },
+                ),
+                description,
+                tint = if (selected || item.isDirectory) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+    }
+}
+
+private val THUMBNAIL_SIZE = 40.dp
 
 @Composable
 internal fun Message(padding: PaddingValues, text: Int) =
@@ -367,7 +452,7 @@ internal fun IconAction(icon: Int, label: Int, enabled: Boolean = true, onClick:
 }
 
 @Composable
-private fun SelectionBar(count: Int, enabled: Boolean, viewModel: BrowserViewModel) {
+private fun SelectionBar(items: List<FileItem>, count: Int, enabled: Boolean, viewModel: BrowserViewModel) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconAction(R.drawable.ic_close, R.string.clear_selection, onClick = viewModel::clearSelection)
         Text(
@@ -378,18 +463,88 @@ private fun SelectionBar(count: Int, enabled: Boolean, viewModel: BrowserViewMod
         IconAction(R.drawable.ic_copy, R.string.copy, enabled) { viewModel.copySelection(move = false) }
         IconAction(R.drawable.ic_move, R.string.move, enabled) { viewModel.copySelection(move = true) }
         IconAction(R.drawable.ic_delete, R.string.move_to_trash, enabled, viewModel::trashSelection)
-        MoreActions(count, enabled, viewModel)
+        MoreActions(items, enabled, viewModel)
+    }
+}
+
+@Composable
+private fun SortMenu(options: ListOptions, onChange: (ListOptions) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    @Composable
+    fun Option(label: Int, checked: Boolean, role: Role, changed: ListOptions) {
+        DropdownMenuItem(
+            text = { Text(stringResource(label)) },
+            onClick = {
+                expanded = false
+                if (changed != options) onChange(changed)
+            },
+            modifier = Modifier.semantics {
+                this.role = role
+                if (role == Role.Checkbox) toggleableState = ToggleableState(checked) else selected = checked
+            },
+            trailingIcon = {
+                if (checked) Icon(painterResource(R.drawable.ic_check), contentDescription = null)
+            },
+        )
+    }
+    Box {
+        IconAction(R.drawable.ic_sort, R.string.sort) { expanded = true }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            for (key in SortKey.entries) {
+                val label = when (key) {
+                    SortKey.NAME -> R.string.sort_name
+                    SortKey.DATE -> R.string.sort_date
+                    SortKey.SIZE -> R.string.sort_size
+                    SortKey.TYPE -> R.string.sort_type
+                }
+                Option(label, key == options.sortKey, Role.RadioButton, options.copy(sortKey = key))
+            }
+            HorizontalDivider()
+            Option(
+                R.string.descending,
+                options.descending,
+                Role.Checkbox,
+                options.copy(descending = !options.descending),
+            )
+            Option(
+                R.string.show_hidden,
+                options.showHidden,
+                Role.Checkbox,
+                options.copy(showHidden = !options.showHidden),
+            )
+        }
     }
 }
 
 /** O que não cabe em telas estreitas. */
 @Composable
-private fun MoreActions(count: Int, enabled: Boolean, viewModel: BrowserViewModel) {
+private fun MoreActions(items: List<FileItem>, enabled: Boolean, viewModel: BrowserViewModel) {
     var expanded by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     Box {
         IconAction(R.drawable.ic_more, R.string.more_actions, enabled) { expanded = true }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            if (count == 1) {
+            // Pastas não podem ser enviadas a outros apps.
+            if (items.isNotEmpty() && items.none { it.isDirectory }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.share)) },
+                    onClick = {
+                        expanded = false
+                        scope.launch { share(context, items) }
+                    },
+                )
+                if (items.size == 1) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.open_with)) },
+                        onClick = {
+                            expanded = false
+                            scope.launch { openInOtherApp(context, items.single(), choose = true) }
+                        },
+                    )
+                }
+            }
+            if (items.size == 1) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.rename)) },
                     onClick = {

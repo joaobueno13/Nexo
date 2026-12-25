@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.joaobueno13.nexo.data.LocalFileRepository
+import com.joaobueno13.nexo.data.LocalOptionsRepository
 import com.joaobueno13.nexo.data.removableVolumes
 import com.joaobueno13.nexo.domain.Volume
 import com.joaobueno13.nexo.operations.OperationService
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
                     app.trash,
                     app.transfers,
                     app.archives,
+                    LocalOptionsRepository(context),
                     app.queue::enqueue,
                     Volume(
                         Environment.getExternalStorageDirectory().toPath(),

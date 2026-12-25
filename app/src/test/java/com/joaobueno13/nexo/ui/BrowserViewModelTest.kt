@@ -2,6 +2,7 @@ package com.joaobueno13.nexo.ui
 
 import com.joaobueno13.nexo.data.ArchiveRepository
 import com.joaobueno13.nexo.data.FileRepository
+import com.joaobueno13.nexo.data.OptionsRepository
 import com.joaobueno13.nexo.data.TransferRepository
 import com.joaobueno13.nexo.data.TrashRepository
 import com.joaobueno13.nexo.domain.ArchiveInfo
@@ -9,7 +10,9 @@ import com.joaobueno13.nexo.domain.Conflict
 import com.joaobueno13.nexo.domain.ConflictChoice
 import com.joaobueno13.nexo.domain.FailureReason
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.ListOptions
 import com.joaobueno13.nexo.domain.Operation
+import com.joaobueno13.nexo.domain.SortKey
 import com.joaobueno13.nexo.domain.TrashItem
 import com.joaobueno13.nexo.domain.TrashResult
 import com.joaobueno13.nexo.domain.Volume
@@ -23,6 +26,12 @@ import java.nio.file.Paths
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -50,6 +59,8 @@ class BrowserViewModelTest {
     private var conflicting = emptySet<Path>()
     private val queued = mutableListOf<Operation>()
     private var archiveInfo: ArchiveInfo? = null
+    private var savedOptions = ListOptions()
+    private var found: Flow<List<FileItem>> = emptyFlow()
 
     private fun change(description: String) {
         changeError?.let { throw it }
@@ -83,10 +94,11 @@ class BrowserViewModelTest {
         list: suspend (Path) -> List<FileItem> = { listOf(item(it.resolve("a"))) },
     ) = BrowserViewModel(
         object : FileRepository {
-            override suspend fun list(folder: Path): List<FileItem> {
+            override suspend fun list(folder: Path, options: ListOptions): List<FileItem> {
                 listed += listOf(folder)
                 return list(folder)
             }
+            override fun search(folder: Path, text: String, options: ListOptions) = found
             override suspend fun createFolder(parent: Path, name: String) = change("pasta $name")
             override suspend fun createFile(parent: Path, name: String) = change("arquivo $name")
             override suspend fun rename(path: Path, newName: String) = change("${path.fileName} > $newName")
@@ -102,6 +114,12 @@ class BrowserViewModelTest {
             override suspend fun acceptsPassword(archive: Path, password: String) = password == "certa"
             override suspend fun compress(request: Operation.Compress, control: OperationControl) = error("na fila")
             override suspend fun extract(request: Operation.Extract, control: OperationControl) = error("na fila")
+        },
+        object : OptionsRepository {
+            override suspend fun load() = savedOptions
+            override suspend fun save(options: ListOptions) {
+                savedOptions = options
+            }
         },
         { queued.add(it) },
         internal,
@@ -372,7 +390,7 @@ class BrowserViewModelTest {
         val vm = viewModel()
         val zip = item(root.resolve("a.zip"))
         archiveInfo = ArchiveInfo(contents = null, encrypted = true)
-        vm.openFile(zip)
+        vm.openArchive(zip)
         vm.confirmExtract("errada")
         assertEquals(FailureReason.WRONG_PASSWORD, vm.state.value.extract?.error)
         assertTrue(queued.isEmpty())
@@ -384,11 +402,101 @@ class BrowserViewModelTest {
     @Test
     fun `zip ilegivel informa e nao extrai`() {
         val vm = viewModel()
-        vm.openFile(item(root.resolve("a.txt")))
-        assertNull(vm.state.value.extract)
-        vm.openFile(item(root.resolve("a.zip")))
+        vm.openArchive(item(root.resolve("a.zip")))
         assertEquals(FailureReason.OTHER, vm.state.value.extract?.error)
         vm.confirmExtract("")
         assertTrue(queued.isEmpty())
+    }
+
+    @Test
+    fun `opcoes salvas valem ao abrir e a mudanca vale para as duas abas`() {
+        savedOptions = ListOptions(SortKey.DATE)
+        val vm = viewModel { listOf(item(a), item(b)) }
+        vm.refresh()
+        assertEquals(SortKey.DATE, vm.state.value.options?.sortKey)
+
+        val before = vm.state.value.tabs.map { it.visit }
+        val byName = ListOptions(SortKey.NAME, descending = true)
+        vm.changeOptions(byName)
+        assertEquals(byName, savedOptions)
+        val sorted = runBlocking { vm.state.first { it.active.content is FolderContent.Loaded } }
+        assertEquals(FolderContent.Loaded(listOf(item(b), item(a))), sorted.active.content)
+        assertEquals("reordenar não relê a pasta", 1, listed.size)
+        vm.state.value.tabs.zip(before).forEach { (tab, old) -> assertTrue(tab.visit !== old) }
+
+        vm.changeOptions(byName.copy(showHidden = true))
+        assertEquals(2, listed.size)
+    }
+
+    @Test
+    fun `busca junta os resultados e voltar a fecha sem mudar de pasta`() {
+        found = flowOf(listOf(item(a)), emptyList(), listOf(item(camera)))
+        val vm = viewModel()
+        vm.open(photos)
+        vm.openSearch()
+        vm.search("  ")
+        assertEquals(SearchStatus.NOT_STARTED, vm.state.value.search?.status)
+        vm.search(" a ")
+        assertEquals(
+            Search(photos, "a", listOf(item(a), item(camera)), SearchStatus.FINISHED),
+            vm.state.value.search,
+        )
+        vm.goBack()
+        assertNull(vm.state.value.search)
+        assertEquals(photos, vm.active.folder)
+    }
+
+    @Test
+    fun `parar ou fechar a busca cancela a leitura e mantem o que achou`() {
+        var cancelled = 0
+        found = flow {
+            emit(listOf(item(a)))
+            try {
+                CompletableDeferred<Unit>().await()
+            } finally {
+                cancelled++
+            }
+        }
+        val vm = viewModel()
+        vm.refresh()
+        vm.openSearch()
+        vm.search("a")
+        assertEquals(SearchStatus.RUNNING, vm.state.value.search?.status)
+        vm.stopSearch()
+        assertEquals(1, cancelled)
+        assertEquals(SearchStatus.STOPPED, vm.state.value.search?.status)
+        assertEquals(listOf(item(a)), vm.state.value.search?.items)
+
+        vm.search("b")
+        vm.closeSearch()
+        assertEquals(2, cancelled)
+        assertNull(vm.state.value.search)
+    }
+
+    @Test
+    fun `busca informa pasta ilegivel`() {
+        found = flow { throw AccessDeniedException("x") }
+        val vm = viewModel()
+        vm.refresh()
+        vm.openSearch()
+        vm.search("a")
+        assertEquals(FolderError.ACCESS_DENIED, vm.state.value.search?.error)
+    }
+
+    @Test
+    fun `mostrar na pasta abre a pasta com o item visivel e selecionado`() {
+        val names = List(50) { photos.resolve("f$it") }
+        val vm = viewModel { folder -> if (folder == photos) names.map(::item) else emptyList() }
+        vm.refresh()
+        vm.openSearch()
+        vm.showInFolder(item(names[30]))
+        assertNull(vm.state.value.search)
+        assertEquals(photos, vm.active.folder)
+        assertEquals(setOf(names[30]), vm.active.selection)
+        assertEquals(30, vm.active.visit.scroll.firstVisibleItemIndex)
+
+        vm.clearSelection()
+        vm.goBack()
+        assertEquals(root, vm.active.folder)
     }
 }

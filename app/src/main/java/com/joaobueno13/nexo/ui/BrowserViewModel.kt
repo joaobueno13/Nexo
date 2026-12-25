@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.joaobueno13.nexo.data.ArchiveRepository
 import com.joaobueno13.nexo.data.FileRepository
+import com.joaobueno13.nexo.data.OptionsRepository
 import com.joaobueno13.nexo.data.TransferRepository
 import com.joaobueno13.nexo.data.TrashRepository
 import com.joaobueno13.nexo.data.reasonOf
@@ -13,10 +14,10 @@ import com.joaobueno13.nexo.domain.Conflict
 import com.joaobueno13.nexo.domain.ConflictChoice
 import com.joaobueno13.nexo.domain.FailureReason
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.ListOptions
 import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.TrashItem
 import com.joaobueno13.nexo.domain.Volume
-import com.joaobueno13.nexo.domain.archiveFormat
 import com.joaobueno13.nexo.domain.containing
 import com.joaobueno13.nexo.domain.isSystemFolder
 import com.joaobueno13.nexo.domain.isValidName
@@ -25,12 +26,14 @@ import java.nio.file.AccessDeniedException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface FolderContent {
     data object Loading : FolderContent
@@ -43,6 +46,9 @@ enum class FolderError { ACCESS_DENIED, NOT_FOUND, VOLUME_REMOVED, OTHER }
 /** Uma passagem por uma pasta; guarda a rolagem para quando o usuário voltar a ela. */
 class Visit(val folder: Path) {
     val scroll = LazyListState()
+
+    /** Item a deixar visível na primeira leitura. */
+    var reveal: Path? = null
 }
 
 data class TabState(
@@ -81,6 +87,16 @@ data class ConflictPrompt(val operation: Operation.Transfer, val conflicts: List
 /** Um arquivo compactado tocado pelo usuário. Sem [info], [error] diz por que não foi possível ler. */
 data class ExtractPrompt(val archive: FileItem, val info: ArchiveInfo?, val error: FailureReason? = null)
 
+enum class SearchStatus { NOT_STARTED, RUNNING, STOPPED, FINISHED }
+
+data class Search(
+    val folder: Path,
+    val text: String = "",
+    val items: List<FileItem> = emptyList(),
+    val status: SearchStatus = SearchStatus.NOT_STARTED,
+    val error: FolderError? = null,
+)
+
 data class BrowserState(
     val tabs: List<TabState>,
     val activeTab: Int,
@@ -91,6 +107,9 @@ data class BrowserState(
     val clipboard: Clipboard? = null,
     val conflict: ConflictPrompt? = null,
     val extract: ExtractPrompt? = null,
+    val search: Search? = null,
+    /** Null até a primeira leitura do que ficou salvo. */
+    val options: ListOptions? = null,
 ) {
     val active: TabState get() = tabs[activeTab]
 }
@@ -100,6 +119,7 @@ class BrowserViewModel(
     private val trash: TrashRepository,
     private val transfers: TransferRepository,
     private val archives: ArchiveRepository,
+    private val savedOptions: OptionsRepository,
     private val enqueue: (Operation) -> Unit,
     private val internalStorage: Volume,
     private val removableVolumes: suspend () -> List<Volume>,
@@ -114,6 +134,7 @@ class BrowserViewModel(
     val state: StateFlow<BrowserState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
+    private var searchJob: Job? = null
 
     fun open(folder: Path) {
         val tab = _state.value.active
@@ -122,8 +143,9 @@ class BrowserViewModel(
         refresh()
     }
 
-    /** Desmarca a seleção, se houver; senão volta no histórico. */
+    /** Fecha a busca ou desmarca a seleção, se houver; senão volta no histórico. */
     fun goBack() {
+        if (_state.value.search != null) return closeSearch()
         if (_state.value.active.selection.isNotEmpty()) return clearSelection()
         val previous = _state.value.active.history.lastOrNull() ?: return
         updateActiveTab { TabState(previous, it.history.dropLast(1)) }
@@ -143,11 +165,92 @@ class BrowserViewModel(
         loadJob = viewModelScope.launch {
             val volumes = listOf(internalStorage) + removableVolumes()
             _state.update { it.copy(volumes = volumes) }
-            val content = load(_state.value.active.folder, volumes)
+            val options = _state.value.options ?: savedOptions.load()
+            _state.update { it.copy(options = options) }
+            val visit = _state.value.active.visit
+            val content = load(visit.folder, volumes, options)
             val present = (content as? FolderContent.Loaded)?.items?.mapTo(HashSet()) { it.path }.orEmpty()
+            if (content is FolderContent.Loaded && visit.reveal != null) {
+                val index = content.items.indexOfFirst { it.path == visit.reveal }
+                if (index >= 0) visit.scroll.requestScrollToItem(index)
+                visit.reveal = null
+            }
             updateActiveTab { it.copy(content = content, selection = it.selection intersect present) }
         }
     }
+
+    /** Vale para as duas abas, que voltam ao topo da lista. */
+    fun changeOptions(options: ListOptions) {
+        val sameItems = options.showHidden == _state.value.options?.showHidden
+        val loaded = (_state.value.active.content as? FolderContent.Loaded).takeIf { sameItems }
+        _state.update { state ->
+            state.copy(
+                options = options,
+                tabs = state.tabs.map { it.copy(visit = Visit(it.folder), content = FolderContent.Loading) },
+            )
+        }
+        viewModelScope.launch { savedOptions.save(options) }
+        if (loaded == null) return refresh()
+        // Mudar só a ordem dispensa reler a pasta, o que é lento quando ela é grande.
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val items = withContext(Dispatchers.Default) { loaded.items.sortedWith(options.comparator()) }
+            updateActiveTab { it.copy(content = FolderContent.Loaded(items)) }
+        }
+    }
+
+    fun openSearch() = _state.update { it.copy(search = Search(it.active.folder)) }
+
+    fun closeSearch() {
+        searchJob?.cancel()
+        _state.update { it.copy(search = null) }
+    }
+
+    fun stopSearch() {
+        searchJob?.cancel()
+        updateSearch { it.copy(status = SearchStatus.STOPPED) }
+    }
+
+    fun search(typed: String) {
+        val folder = _state.value.search?.folder ?: return
+        val options = _state.value.options ?: return
+        val text = typed.trim()
+        if (text.isEmpty()) return
+        searchJob?.cancel()
+        updateSearch { Search(folder, text, status = SearchStatus.RUNNING) }
+        searchJob = viewModelScope.launch {
+            val found = ArrayList<FileItem>()
+            var shownAt = 0L
+            val error = try {
+                repository.search(folder, text, options).collect { items ->
+                    found.addAll(items)
+                    val now = System.nanoTime()
+                    if (found.size > _state.value.search?.items.orEmpty().size && now - shownAt > SEARCH_UPDATE_NANOS) {
+                        shownAt = now
+                        updateSearch { it.copy(items = found.toList()) }
+                    }
+                }
+                null
+            } catch (e: IOException) {
+                folderError(e)
+            }
+            updateSearch { it.copy(items = found, status = SearchStatus.FINISHED, error = error) }
+        }
+    }
+
+    /** Fecha a busca e mostra o item selecionado na pasta dele. */
+    fun showInFolder(item: FileItem) {
+        closeSearch()
+        updateActiveTab {
+            val visit = Visit(item.path.parent).apply { reveal = item.path }
+            val history = if (visit.folder == it.folder) it.history else it.history + it.visit
+            TabState(visit, history, selection = setOf(item.path))
+        }
+        refresh()
+    }
+
+    private fun updateSearch(change: (Search) -> Search) =
+        _state.update { it.copy(search = it.search?.let(change)) }
 
     // plusElement/minusElement: Path é iterável, e "+" somaria os segmentos do caminho.
     fun toggleSelection(path: Path) = updateActiveTab {
@@ -160,7 +263,7 @@ class BrowserViewModel(
     fun askNewName(isFolder: Boolean) =
         showNameDialog(NameRequest.Create(_state.value.active.folder, isFolder))
 
-    private fun selectedItems(): List<FileItem> {
+    fun selectedItems(): List<FileItem> {
         val tab = _state.value.active
         return (tab.content as? FolderContent.Loaded)?.items.orEmpty().filter { it.path in tab.selection }
     }
@@ -207,7 +310,8 @@ class BrowserViewModel(
                     is NameRequest.Rename -> repository.rename(request.item.path, name)
                     is NameRequest.Compress -> {
                         // O armazenamento não diferencia maiúsculas.
-                        if (repository.list(request.parent).any { it.name.equals(name, ignoreCase = true) }) {
+                        val existing = repository.list(request.parent, ListOptions(showHidden = true))
+                        if (existing.any { it.name.equals(name, ignoreCase = true) }) {
                             throw FileAlreadyExistsException(name)
                         }
                         val target = request.parent.resolve(name)
@@ -273,9 +377,7 @@ class BrowserViewModel(
         enqueue(prompt.operation)
     }
 
-    /** Por enquanto só compactados abrem; os demais tipos vêm com o "abrir com". */
-    fun openFile(item: FileItem) {
-        if (archiveFormat(item.name) == null) return
+    fun openArchive(item: FileItem) {
         runOperation {
             val prompt = try {
                 ExtractPrompt(item, archives.inspect(item.path))
@@ -338,17 +440,19 @@ class BrowserViewModel(
         }
     }
 
-    private suspend fun load(folder: Path, volumes: List<Volume>): FolderContent {
+    private suspend fun load(folder: Path, volumes: List<Volume>, options: ListOptions): FolderContent {
         if (volumes.containing(folder) == null) return FolderContent.Failed(FolderError.VOLUME_REMOVED)
         return try {
-            FolderContent.Loaded(repository.list(folder))
-        } catch (_: AccessDeniedException) {
-            FolderContent.Failed(FolderError.ACCESS_DENIED)
-        } catch (_: NoSuchFileException) {
-            FolderContent.Failed(FolderError.NOT_FOUND)
-        } catch (_: IOException) {
-            FolderContent.Failed(FolderError.OTHER)
+            FolderContent.Loaded(repository.list(folder, options))
+        } catch (e: IOException) {
+            FolderContent.Failed(folderError(e))
         }
+    }
+
+    private fun folderError(e: IOException) = when (e) {
+        is AccessDeniedException -> FolderError.ACCESS_DENIED
+        is NoSuchFileException -> FolderError.NOT_FOUND
+        else -> FolderError.OTHER
     }
 
     private fun updateActiveTab(change: (TabState) -> TabState) = _state.update { state ->
@@ -359,5 +463,6 @@ class BrowserViewModel(
 
     private companion object {
         const val TAB_COUNT = 2
+        const val SEARCH_UPDATE_NANOS = 500_000_000L
     }
 }

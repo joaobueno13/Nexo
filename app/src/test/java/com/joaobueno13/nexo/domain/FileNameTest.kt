@@ -7,6 +7,14 @@ import org.junit.Test
 
 class FileNameTest {
     @Test
+    fun `tipo comum entre arquivos`() {
+        assertEquals("image/png", commonType(listOf("image/png", "image/png")))
+        assertEquals("image/*", commonType(listOf("image/png", "image/jpeg")))
+        assertEquals("*/*", commonType(listOf("image/png", "text/plain")))
+        assertEquals("*/*", commonType(listOf("*/*", "text/plain")))
+    }
+
+    @Test
     fun `aceita nomes comuns`() {
         for (name in listOf("foto.jpg", "Relatório 2026", ".nomedia", "a")) assertTrue(name, isValidName(name))
     }

@@ -1,12 +1,17 @@
 package com.joaobueno13.nexo.data
 
+import com.joaobueno13.nexo.domain.ListOptions
+import com.joaobueno13.nexo.domain.SortKey
+import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeNoException
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -17,7 +22,14 @@ class LocalFileRepositoryTest {
 
     private val repository = LocalFileRepository()
 
-    private fun list() = runBlocking { repository.list(temp.root.toPath()) }
+    private fun list(options: ListOptions = ListOptions()) =
+        runBlocking { repository.list(temp.root.toPath(), options) }
+
+    private fun search(text: String, options: ListOptions = ListOptions()) = runBlocking {
+        val root = temp.root.toPath()
+        repository.search(root, text, options).toList().flatten()
+            .map { root.relativize(it.path).joinToString("/") }
+    }
 
     @Test
     fun `pastas vem primeiro e a ordem ignora maiusculas e acentos`() {
@@ -48,7 +60,66 @@ class LocalFileRepositoryTest {
     fun `nao mostra ocultos`() {
         temp.newFile(".nomedia")
         temp.newFolder(".cache")
+        temp.newFolder(".NexoLixeira")
         assertTrue(list().isEmpty())
+        assertEquals(listOf(".cache", ".nomedia"), list(ListOptions(showHidden = true)).map { it.name })
+    }
+
+    @Test
+    fun `ordena por data tamanho e tipo com pastas primeiro`() {
+        temp.newFolder("pasta b")
+        temp.newFolder("pasta a")
+        for ((index, name) in listOf("c.TXT", "a.zip", "b.txt", "sem").withIndex()) {
+            temp.newFile(name).apply {
+                writeText("x".repeat(10 - index))
+                setLastModified(1_700_000_000_000 + index * 60_000)
+            }
+        }
+        fun files(key: SortKey, descending: Boolean = false): List<String> {
+            val names = list(ListOptions(key, descending)).map { it.name }
+            assertEquals(setOf("pasta a", "pasta b"), names.take(2).toSet())
+            return names.drop(2)
+        }
+        assertEquals(listOf("c.TXT", "a.zip", "b.txt", "sem"), files(SortKey.DATE))
+        assertEquals(listOf("sem", "b.txt", "a.zip", "c.TXT"), files(SortKey.DATE, descending = true))
+        assertEquals(listOf("sem", "b.txt", "a.zip", "c.TXT"), files(SortKey.SIZE))
+        assertEquals(listOf("sem", "b.txt", "c.TXT", "a.zip"), files(SortKey.TYPE))
+        assertEquals(listOf("sem", "c.TXT", "b.txt", "a.zip"), files(SortKey.NAME, descending = true))
+        assertEquals(
+            listOf("pasta a", "pasta b"),
+            list(ListOptions(SortKey.SIZE, descending = true)).take(2).map { it.name },
+        )
+    }
+
+    @Test
+    fun `busca nas subpastas sem diferenciar acentos nem maiusculas`() {
+        val folder = temp.newFolder("Relações", "2024")
+        folder.resolve("RELACAO.txt").createNewFile()
+        folder.resolve("outro.txt").createNewFile()
+        temp.newFile("relação.pdf")
+        temp.newFolder(".oculta").resolve("relacao").createNewFile()
+        temp.newFolder(".NexoLixeira").resolve("relacao").createNewFile()
+
+        val visible = listOf("relação.pdf", "Relações/2024/RELACAO.txt")
+        assertEquals(visible, search("relaca"))
+        assertEquals(listOf("Relações") + visible, search("RELAÇ"))
+        assertEquals(
+            (visible + ".oculta/relacao").toSet(),
+            search("relacao", ListOptions(showHidden = true)).toSet(),
+        )
+        assertTrue(search("nada").isEmpty())
+    }
+
+    @Test
+    fun `busca nao entra em links`() {
+        val folder = temp.newFolder("a")
+        folder.resolve("alvo.txt").createNewFile()
+        try {
+            Files.createSymbolicLink(folder.toPath().resolve("circulo"), temp.root.toPath())
+        } catch (e: IOException) {
+            assumeNoException(e)
+        }
+        assertEquals(listOf("a/alvo.txt"), search("alvo"))
     }
 
     @Test

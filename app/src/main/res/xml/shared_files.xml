@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Interno e cartões ficam em /storage. O outro app só lê o arquivo que o usuário abrir ou compartilhar. -->
+<paths>
+    <root-path
+        name="arquivos"
+        path="storage/" />
+</paths>

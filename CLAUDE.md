@@ -34,7 +34,7 @@
 - zip4j (ZIP, inclusive com senha)
 - Apache Commons Compress com XZ (7z, TAR, GZ, BZ2, XZ)
 - junrar 8 (RAR até a versão 7, somente extração; a licença proíbe usá-la para criar RAR)
-- Coil para miniaturas
+- Miniaturas pelo `ThumbnailUtils` do Android, com cache em memória
 - Sem analytics, anúncios ou permissão de internet
 
 **Arquitetura:** um módulo `app`, MVVM, com pacotes `ui/`, `domain/`, `data/` e `operations/`. Todo acesso a arquivos passa por uma interface de repositório. Toda compactação passa por uma interface `ArchiveHandler`, para permitir trocar a biblioteca.
@@ -100,7 +100,7 @@ Cada etapa só começa depois que a anterior for testada e aprovada.
 - [x] 3. Criar, renomear e lixeira
 - [x] 4. Copiar e mover, com fila, serviço e conflitos
 - [x] 5. ZIP
-- [ ] 6. 7z, TAR e extração de RAR
+- [x] 6. 7z, TAR e extração de RAR
 - [ ] 7. Busca, ordenação, miniaturas e "abrir com"
 - [ ] 8. Editor de texto, propriedades e lote
 - [ ] 9. Medição e ajuste de desempenho e bateria

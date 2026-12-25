@@ -1,7 +1,9 @@
 package com.joaobueno13.nexo.data
 
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.ListOptions
 import com.joaobueno13.nexo.domain.isValidName
+import com.joaobueno13.nexo.domain.searchable
 import java.io.IOException
 import java.nio.file.DirectoryIteratorException
 import java.nio.file.FileAlreadyExistsException
@@ -9,17 +11,26 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
-import java.text.Collator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 interface FileRepository {
-    /** Itens não ocultos: pastas primeiro, depois arquivos, em ordem alfabética. */
+    /** Os itens da pasta, na ordem pedida. A lixeira do Nexo nunca aparece. */
     @Throws(IOException::class)
-    suspend fun list(folder: Path): List<FileItem>
+    suspend fun list(folder: Path, options: ListOptions = ListOptions()): List<FileItem>
+
+    /**
+     * Itens de [folder] e das subpastas com [text] no nome, sem diferenciar maiúsculas nem acentos.
+     * Emite uma lista por pasta lida, mesmo vazia. Subpastas sem permissão de leitura são puladas.
+     */
+    fun search(folder: Path, text: String, options: ListOptions): Flow<List<FileItem>>
 
     /** As operações abaixo lançam [FileAlreadyExistsException] se o nome estiver ocupado. */
     @Throws(IOException::class)
@@ -37,19 +48,43 @@ class LocalFileRepository : FileRepository {
     // no emulador (Android 11), e 8 ou 16 quase não melhoraram.
     private val attributeReaders = Dispatchers.IO.limitedParallelism(4)
 
-    override suspend fun list(folder: Path): List<FileItem> = withContext(Dispatchers.IO) {
+    override suspend fun list(folder: Path, options: ListOptions) = withContext(Dispatchers.IO) {
+        read(folder, options.showHidden).sortedWith(options.comparator())
+    }
+
+    override fun search(folder: Path, text: String, options: ListOptions) = flow {
+        val wanted = searchable(text)
+        val order = options.comparator()
+        val pending = ArrayDeque<Path>()
+        pending.add(folder)
+        while (pending.isNotEmpty()) {
+            val current = pending.removeFirst()
+            val items = try {
+                read(current, options.showHidden)
+            } catch (e: IOException) {
+                if (current === folder) throw e
+                continue
+            }
+            // Links não são seguidos: poderiam formar um círculo.
+            items.filter { it.isDirectory && !Files.isSymbolicLink(it.path) }.forEach { pending.add(it.path) }
+            emit(items.filter { wanted in searchable(it.name) }.sortedWith(order))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private suspend fun read(folder: Path, showHidden: Boolean): List<FileItem> = coroutineScope {
         val paths = ArrayList<Path>()
         try {
             Files.newDirectoryStream(folder).use { entries ->
                 for (path in entries) {
                     ensureActive()
-                    if (!path.fileName.toString().startsWith(".")) paths.add(path)
+                    val name = path.fileName.toString()
+                    if (name != TRASH_FOLDER && (showHidden || !name.startsWith("."))) paths.add(path)
                 }
             }
         } catch (e: DirectoryIteratorException) {
             throw e.cause ?: e
         }
-        val items = paths.chunked(CHUNK_SIZE)
+        paths.chunked(CHUNK_SIZE)
             .map { chunk ->
                 async(attributeReaders) {
                     chunk.mapNotNull { path ->
@@ -60,12 +95,6 @@ class LocalFileRepository : FileRepository {
             }
             .awaitAll()
             .flatten()
-        val collator = Collator.getInstance()
-        items.sortedWith(
-            compareByDescending<FileItem> { it.isDirectory }
-                .thenBy(collator) { it.name }
-                .thenBy { it.name },
-        )
     }
 
     override suspend fun createFolder(parent: Path, name: String) {
