@@ -7,7 +7,7 @@ Explorador de arquivos para Android, simples e em português. Copia, move, compa
 - **Feito quase 100% com IA.** O código, os testes e os textos foram escritos pelo Claude, da Anthropic. Eu decidi o que o app deveria fazer e testei no meu celular.
 - **Feito para uso pessoal.** Publiquei porque pode ajudar outras pessoas.
 - **Testado em um só celular,** além de emuladores com Android 11 e 17. Pode falhar em outros aparelhos; veja os [limites](#limites) e mantenha cópias do que for importante.
-- **Sem promessa de continuação.** Você pode [relatar erros](#relatar-erros), mas não é certo que eles serão corrigidos nem que o app continuará sendo desenvolvido.
+- **Sem promessa de continuação.** Você pode [relatar erros](#relatar-erros), mas não é certo que eles serão corrigidos nem que o app continuará sendo desenvolvido. A licença permite que você faça a sua própria versão.
 
 ## Instalar
 
@@ -115,4 +115,6 @@ Gerar o APK já assinado, em `app/build/outputs/apk/release/`:
 
 O código da junrar vem do UnRAR e **não pode ser usado para desenvolver um compactador compatível com RAR (WinRAR)**. Por isso o Nexo só extrai esse formato.
 
-O app é fornecido como está, sem garantia.
+## Licença
+
+[MIT](LICENSE), só para o código deste projeto; as bibliotecas acima mantêm as próprias licenças. O app é fornecido como está, sem garantia.
