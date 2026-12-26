@@ -116,7 +116,7 @@ Cada etapa só começa depois que a anterior for testada e aprovada.
 
 Versão 1.1, nova interface:
 
-- [ ] 10. Temas e cor de destaque
+- [x] 10. Temas e cor de destaque
 - [ ] 11. Abas por gesto, com indicadores embaixo
 - [ ] 12. Barra de ações embaixo ao selecionar
 - [ ] 13. Topo novo e menu ☰ com armazenamentos, Downloads e lixeira

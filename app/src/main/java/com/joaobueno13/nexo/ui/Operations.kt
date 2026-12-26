@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -46,8 +47,11 @@ import com.joaobueno13.nexo.operations.QueueState
 
 /** Área fixa no rodapé, acima da barra de navegação do sistema. */
 @Composable
-internal fun BottomPanel(content: @Composable () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+internal fun BottomPanel(
+    color: Color = MaterialTheme.colorScheme.surfaceContainer,
+    content: @Composable () -> Unit,
+) {
+    Surface(color = color) {
         Column(
             Modifier.fillMaxWidth().windowInsetsPadding(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),

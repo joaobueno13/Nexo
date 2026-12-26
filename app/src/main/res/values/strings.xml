@@ -38,6 +38,8 @@
     <string name="name_hidden">Nomes que começam com ponto ficam ocultos</string>
     <string name="default_file_name" translatable="false">.txt</string>
 
+    <string name="tab_description">Aba %1$d: %2$s</string>
+
     <string name="trash">Lixeira</string>
     <string name="move_to_trash">Mover para a lixeira</string>
     <plurals name="moved_to_trash">

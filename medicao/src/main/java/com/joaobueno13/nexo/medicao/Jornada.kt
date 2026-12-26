@@ -36,7 +36,7 @@ internal fun MacrobenchmarkScope.openFolder() {
 }
 
 internal fun MacrobenchmarkScope.scroll() {
-    val list = device.findObject(By.scrollable(true).hasDescendant(By.text("aaa.txt")))
+    val list = device.findObjects(By.scrollable(true).hasDescendant(By.text("aaa.txt"))).last() // A primeira é a área das abas.
     list.setGestureMargin(device.displayWidth / 5)
     repeat(3) { list.fling(Direction.DOWN) }
     device.waitForIdle()

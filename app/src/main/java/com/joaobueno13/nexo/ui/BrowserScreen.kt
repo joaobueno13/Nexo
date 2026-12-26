@@ -5,9 +5,11 @@ import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,11 +29,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,14 +46,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +62,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,6 +120,9 @@ fun BrowserScreen(
             else -> scope.launch { openInOtherApp(context, item) }
         }
     }
+    val pager = rememberPagerState(state.activeTab) { state.tabs.size }
+    // Só ao parar: ler a pasta durante o gesto seria desperdício se o usuário voltasse.
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect(viewModel::selectTab) }
     val snackbar = remember { SnackbarHostState() }
     BackHandler(enabled = search != null || selecting || tab.history.isNotEmpty(), onBack = viewModel::goBack)
     ReportSnackbar(state.report, snackbar, viewModel)
@@ -137,7 +145,6 @@ fun BrowserScreen(
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     ),
                 ) {
-                    if (search == null) BrowserTabs(state, viewModel::selectTab)
                     if (search != null) {
                         SearchBar(
                             search,
@@ -168,13 +175,17 @@ fun BrowserScreen(
         },
         bottomBar = {
             val clipboard = state.clipboard.takeIf { search == null }
-            if (clipboard != null || operations.running != null) {
-                BottomPanel {
+            val hasPanel = clipboard != null || operations.running != null
+            if (hasPanel || search == null) {
+                BottomPanel(with(MaterialTheme.colorScheme) { if (hasPanel) surfaceContainer else surface }) {
                     if (clipboard != null) {
                         val canPaste = !state.busy && tab.content is FolderContent.Loaded
                         PasteRow(clipboard, canPaste, viewModel::paste, viewModel::clearClipboard)
                     }
                     OperationRow(operations, queue::stopCurrent)
+                    if (search == null) {
+                        TabDots(state, pager.currentPage) { scope.launch { pager.animateScrollToPage(it) } }
+                    }
                 }
             }
         },
@@ -200,49 +211,73 @@ fun BrowserScreen(
             )
             return@Scaffold
         }
-        when (val content = tab.content) {
-            FolderContent.Loading -> Centered(padding) {
-                val loading = stringResource(R.string.loading)
-                CircularProgressIndicator(Modifier.semantics { contentDescription = loading })
+        HorizontalPager(pager, key = { it }) { page ->
+            // Um toque com a página ainda em movimento agiria na outra aba.
+            fun ifActive(action: () -> Unit) {
+                if (page == state.activeTab) action()
             }
-            is FolderContent.Failed -> Message(padding, content.error.message)
-            is FolderContent.Loaded ->
-                if (content.items.isEmpty()) {
-                    Message(padding, R.string.empty_folder)
-                } else {
-                    key(tab.visit) {
-                        FileList(
-                            content.items,
-                            tab.selection,
-                            tab.visit.scroll,
-                            padding,
-                            onOpenFolder = viewModel::open,
-                            onOpenFile = ::openFile,
-                            onToggle = viewModel::toggleSelection,
-                        )
-                    }
-                }
+            TabContent(
+                state.tabs[page],
+                padding,
+                onOpenFolder = { ifActive { viewModel.open(it) } },
+                onOpenFile = { ifActive { openFile(it) } },
+                onToggle = { ifActive { viewModel.toggleSelection(it) } },
+            )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BrowserTabs(state: BrowserState, onSelect: (Int) -> Unit) {
-    PrimaryTabRow(state.activeTab) {
-        state.tabs.forEachIndexed { index, tab ->
-            Tab(
-                selected = index == state.activeTab,
-                onClick = { onSelect(index) },
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                text = {
-                    Text(
-                        breadcrumbs(tab.folder, state.volumes).last().name,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+private fun TabContent(
+    tab: TabState,
+    padding: PaddingValues,
+    onOpenFolder: (Path) -> Unit,
+    onOpenFile: (FileItem) -> Unit,
+    onToggle: (Path) -> Unit,
+) {
+    when (val content = tab.content) {
+        FolderContent.Loading -> Centered(padding) {
+            val loading = stringResource(R.string.loading)
+            CircularProgressIndicator(Modifier.semantics { contentDescription = loading })
+        }
+        is FolderContent.Failed -> Message(padding, content.error.message)
+        is FolderContent.Loaded ->
+            if (content.items.isEmpty()) {
+                Message(padding, R.string.empty_folder)
+            } else {
+                key(tab.visit) {
+                    FileList(
+                        content.items,
+                        tab.selection,
+                        tab.visit.scroll,
+                        padding,
+                        onOpenFolder = onOpenFolder,
+                        onOpenFile = onOpenFile,
+                        onToggle = onToggle,
                     )
-                },
-            )
+                }
+            }
+    }
+}
+
+/** Um ponto por aba; tocar também troca, para quem não consegue arrastar. */
+@Composable
+private fun TabDots(state: BrowserState, current: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.Center) {
+        state.tabs.forEachIndexed { index, tab ->
+            val folder = breadcrumbs(tab.folder, state.volumes).last().name
+            val description = stringResource(R.string.tab_description, index + 1, folder)
+            val selected = index == current
+            Box(
+                Modifier
+                    .size(width = 48.dp, height = 24.dp)
+                    .selectable(selected, role = Role.Tab) { onSelect(index) }
+                    .semantics { contentDescription = description },
+                contentAlignment = Alignment.Center,
+            ) {
+                val color = with(MaterialTheme.colorScheme) { if (selected) primary else outline }
+                Box(Modifier.size(width = if (selected) 24.dp else 8.dp, height = 8.dp).background(color, CircleShape))
+            }
         }
     }
 }
