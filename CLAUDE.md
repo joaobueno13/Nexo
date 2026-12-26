@@ -43,10 +43,19 @@
 
 ### Navegação
 
-- Duas abas independentes, cada uma com pasta, histórico, seleção e rolagem próprios (referência: File Explorer+)
+- Duas abas independentes, cada uma com pasta, histórico, seleção e rolagem próprios; a troca é arrastando a tela para o lado, com dois indicadores embaixo (referência: Solid Explorer)
 - Caminho clicável (*breadcrumb*): cada segmento abre a pasta correspondente
 - Armazenamento interno e cartão SD
 - Ordenar por nome, data, tamanho e tipo; mostrar ou ocultar arquivos ocultos
+
+### Interface (referências: Solid Explorer e File Explorer+)
+
+- Topo: menu ☰, nome da pasta, busca e menu ⋮, com o caminho clicável logo abaixo
+- Ao selecionar: contagem e "selecionar tudo" no topo; ações em uma barra embaixo
+- Menu ☰: armazenamentos com espaço livre, Downloads, fotos, músicas, vídeos, documentos, aplicativos e lixeira
+- Menu ⋮: visualização, filtro por tipo de arquivo, ordenação, ocultos e aparência
+- Temas escuro (padrão), claro e do sistema; cor de destaque configurável, por padrão o azul da logo (`#1F3A5F`), com um tom mais claro em textos e ícones sobre fundo escuro
+- Não mostrar a quantidade de itens de cada pasta na lista: exigiria ler todas as subpastas
 
 ### Operações
 
@@ -104,6 +113,16 @@ Cada etapa só começa depois que a anterior for testada e aprovada.
 - [x] 7. Busca, ordenação, miniaturas e "abrir com"
 - [x] 8. Editor de texto, propriedades e lote
 - [x] 9. Medição e ajuste de desempenho e bateria
+
+Versão 1.1, nova interface:
+
+- [ ] 10. Temas e cor de destaque
+- [ ] 11. Abas por gesto, com indicadores embaixo
+- [ ] 12. Barra de ações embaixo ao selecionar
+- [ ] 13. Topo novo e menu ☰ com armazenamentos, Downloads e lixeira
+- [ ] 14. Menu ⋮ com visualização, filtro e ordenação
+- [ ] 15. Fotos, músicas, vídeos, documentos e aplicativos no menu ☰, pelo índice do Android, consultado só ao abrir
+- [ ] 16. Medição, README e versão 1.1.0
 
 ## 9. Critérios de aceite
 

@@ -94,6 +94,7 @@ fun BrowserScreen(
     viewModel: BrowserViewModel,
     queue: OperationQueue,
     onOpenTrash: () -> Unit,
+    onOpenAppearance: () -> Unit,
     onEditText: (FileItem) -> Unit,
     openingText: Boolean,
 ) {
@@ -156,7 +157,7 @@ fun BrowserScreen(
                             }
                             state.options?.let { options ->
                                 IconAction(R.drawable.ic_search, R.string.search, onClick = viewModel::openSearch)
-                                SortMenu(options, viewModel::changeOptions)
+                                SortMenu(options, viewModel::changeOptions, onOpenAppearance)
                             }
                             IconAction(R.drawable.ic_delete, R.string.trash, onClick = onOpenTrash)
                         }
@@ -480,7 +481,7 @@ private fun SelectionBar(items: List<FileItem>, count: Int, enabled: Boolean, vi
 }
 
 @Composable
-private fun SortMenu(options: ListOptions, onChange: (ListOptions) -> Unit) {
+private fun SortMenu(options: ListOptions, onChange: (ListOptions) -> Unit, onOpenAppearance: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     @Composable
     fun Option(label: Int, checked: Boolean, role: Role, changed: ListOptions) {
@@ -523,6 +524,14 @@ private fun SortMenu(options: ListOptions, onChange: (ListOptions) -> Unit) {
                 options.showHidden,
                 Role.Checkbox,
                 options.copy(showHidden = !options.showHidden),
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.appearance)) },
+                onClick = {
+                    expanded = false
+                    onOpenAppearance()
+                },
             )
         }
     }

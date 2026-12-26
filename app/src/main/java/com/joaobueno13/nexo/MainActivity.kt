@@ -5,12 +5,14 @@ import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,8 +21,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,10 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.joaobueno13.nexo.data.LocalAppearanceRepository
 import com.joaobueno13.nexo.data.LocalOptionsRepository
 import com.joaobueno13.nexo.data.removableVolumes
+import com.joaobueno13.nexo.domain.Theme
 import com.joaobueno13.nexo.domain.Volume
 import com.joaobueno13.nexo.operations.OperationService
+import com.joaobueno13.nexo.ui.AppearanceDialog
+import com.joaobueno13.nexo.ui.AppearanceViewModel
 import com.joaobueno13.nexo.ui.BrowserScreen
 import com.joaobueno13.nexo.ui.BrowserViewModel
 import com.joaobueno13.nexo.ui.EditorScreen
@@ -45,6 +50,7 @@ import com.joaobueno13.nexo.ui.OperationReports
 import com.joaobueno13.nexo.ui.PermissionScreen
 import com.joaobueno13.nexo.ui.TrashScreen
 import com.joaobueno13.nexo.ui.TrashViewModel
+import com.joaobueno13.nexo.ui.colorScheme
 import com.joaobueno13.nexo.ui.openInOtherApp
 import kotlinx.coroutines.launch
 
@@ -52,6 +58,10 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as NexoApp
     private var hasFileAccess by mutableStateOf(false)
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    private val appearance: AppearanceViewModel by viewModels {
+        viewModelFactory { initializer { AppearanceViewModel(LocalAppearanceRepository(applicationContext)) } }
+    }
 
     private val browser: BrowserViewModel by viewModels {
         viewModelFactory {
@@ -94,9 +104,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            val savedLook by appearance.state.collectAsState()
+            // Uma leitura curta: até ela terminar aparece só o fundo da janela.
+            val look = savedLook ?: return@setContent
+            val dark = when (look.theme) {
+                Theme.DARK -> true
+                Theme.LIGHT -> false
+                Theme.SYSTEM -> isSystemInDarkTheme()
+            }
+            DisposableEffect(dark) {
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bars, bars)
+                onDispose {}
+            }
+            MaterialTheme(colorScheme(look.accent, dark)) {
                 Surface(Modifier.fillMaxSize()) {
                     var showTrash by rememberSaveable { mutableStateOf(false) }
+                    var showAppearance by rememberSaveable { mutableStateOf(false) }
+                    if (showAppearance) AppearanceDialog(look, appearance::change) { showAppearance = false }
                     val operations by app.queue.state.collectAsState()
                     OperationReports(operations, app.queue::dismissOutcome, app.queue::dismissInterrupted)
                     LaunchedEffect(operations.outcomes.size) {
@@ -137,6 +162,7 @@ class MainActivity : ComponentActivity() {
                                 browser,
                                 app.queue,
                                 onOpenTrash = { showTrash = true },
+                                onOpenAppearance = { showAppearance = true },
                                 editor::open,
                                 opening,
                             )

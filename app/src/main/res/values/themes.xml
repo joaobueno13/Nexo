@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Nexo" parent="@android:style/Theme.DeviceDefault.DayNight">
+    <!-- No Android 11 o sistema não guarda o tema do app: abre no escuro, que é o padrão. -->
+    <style name="Theme.Nexo" parent="@android:style/Theme.DeviceDefault">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/window_background</item>
     </style>
 </resources>

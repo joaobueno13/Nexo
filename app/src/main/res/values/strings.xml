@@ -103,6 +103,20 @@
     <string name="descending">Ordem decrescente</string>
     <string name="show_hidden">Mostrar ocultos</string>
 
+    <string name="appearance">Aparência</string>
+    <string name="theme">Tema</string>
+    <string name="theme_dark">Escuro</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_system">Igual ao do sistema</string>
+    <string name="accent_color">Cor de destaque</string>
+    <string name="accent_blue">Azul</string>
+    <string name="accent_teal">Turquesa</string>
+    <string name="accent_green">Verde</string>
+    <string name="accent_orange">Laranja</string>
+    <string name="accent_red">Vermelho</string>
+    <string name="accent_purple">Roxo</string>
+    <string name="close">Fechar</string>
+
     <string name="open_with">Abrir com</string>
     <string name="share">Compartilhar</string>
     <string name="no_app">Nenhum app instalado abre este tipo de arquivo</string>

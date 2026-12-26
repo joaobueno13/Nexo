@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#1F3A5F</color>
+    <!-- Igual ao fundo em Theme.kt, para a abertura não mudar de tom. -->
+    <color name="window_background">#0C0F13</color>
 </resources>
