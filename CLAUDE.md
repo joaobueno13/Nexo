@@ -117,8 +117,8 @@ Cada etapa só começa depois que a anterior for testada e aprovada.
 Versão 1.1, nova interface:
 
 - [x] 10. Temas e cor de destaque
-- [ ] 11. Abas por gesto, com indicadores embaixo
-- [ ] 12. Barra de ações embaixo ao selecionar
+- [x] 11. Abas por gesto, com indicadores embaixo
+- [x] 12. Barra de ações embaixo ao selecionar
 - [ ] 13. Topo novo e menu ☰ com armazenamentos, Downloads e lixeira
 - [ ] 14. Menu ⋮ com visualização, filtro e ordenação
 - [ ] 15. Fotos, músicas, vídeos, documentos e aplicativos no menu ☰, pelo índice do Android, consultado só ao abrir

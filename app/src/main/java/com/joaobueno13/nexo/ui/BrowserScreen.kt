@@ -154,7 +154,7 @@ fun BrowserScreen(
                             viewModel::closeSearch,
                         )
                     } else if (selecting) {
-                        SelectionBar(viewModel.selectedItems(), tab.selection.size, enabled = !state.busy, viewModel)
+                        SelectionBar(tab.selection.size, viewModel::clearSelection, viewModel::selectAll)
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) {
@@ -174,8 +174,10 @@ fun BrowserScreen(
             }
         },
         bottomBar = {
-            val clipboard = state.clipboard.takeIf { search == null }
-            val hasPanel = clipboard != null || operations.running != null
+            val actions = selecting && search == null
+            // A seleção tem prioridade; o que foi copiado volta a aparecer quando ela termina.
+            val clipboard = state.clipboard.takeIf { search == null && !selecting }
+            val hasPanel = actions || clipboard != null || operations.running != null
             if (hasPanel || search == null) {
                 BottomPanel(with(MaterialTheme.colorScheme) { if (hasPanel) surfaceContainer else surface }) {
                     if (clipboard != null) {
@@ -183,6 +185,7 @@ fun BrowserScreen(
                         PasteRow(clipboard, canPaste, viewModel::paste, viewModel::clearClipboard)
                     }
                     OperationRow(operations, queue::stopCurrent)
+                    if (actions) SelectionActions(viewModel.selectedItems(), enabled = !state.busy, viewModel)
                     if (search == null) {
                         TabDots(state, pager.currentPage) { scope.launch { pager.animateScrollToPage(it) } }
                     }
@@ -500,18 +503,34 @@ internal fun IconAction(icon: Int, label: Int, enabled: Boolean = true, onClick:
 }
 
 @Composable
-private fun SelectionBar(items: List<FileItem>, count: Int, enabled: Boolean, viewModel: BrowserViewModel) {
+private fun SelectionBar(count: Int, onClear: () -> Unit, onSelectAll: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconAction(R.drawable.ic_close, R.string.clear_selection, onClick = viewModel::clearSelection)
+        IconAction(R.drawable.ic_close, R.string.clear_selection, onClick = onClear)
         Text(
             pluralStringResource(R.plurals.selected, count, count),
             Modifier.weight(1f),
             style = MaterialTheme.typography.titleMedium,
         )
+        IconAction(R.drawable.ic_select_all, R.string.select_all, onClick = onSelectAll)
+    }
+}
+
+/** Os botões ficam sempre no mesmo lugar; o que não se aplica à seleção aparece desativado. */
+@Composable
+private fun SelectionActions(items: List<FileItem>, enabled: Boolean, viewModel: BrowserViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // Pastas não podem ser enviadas a outros apps.
+    val onlyFiles = items.isNotEmpty() && items.none { it.isDirectory }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         IconAction(R.drawable.ic_copy, R.string.copy, enabled) { viewModel.copySelection(move = false) }
         IconAction(R.drawable.ic_move, R.string.move, enabled) { viewModel.copySelection(move = true) }
         IconAction(R.drawable.ic_delete, R.string.move_to_trash, enabled, viewModel::trashSelection)
-        MoreActions(items, enabled, viewModel)
+        IconAction(R.drawable.ic_share, R.string.share, enabled && onlyFiles) {
+            scope.launch { share(context, items) }
+        }
+        IconAction(R.drawable.ic_rename, R.string.rename, enabled, viewModel::askRename)
+        MoreActions(items.singleOrNull()?.takeIf { onlyFiles }, enabled, viewModel)
     }
 }
 
@@ -574,60 +593,30 @@ private fun SortMenu(options: ListOptions, onChange: (ListOptions) -> Unit, onOp
 
 /** O que não cabe em telas estreitas. */
 @Composable
-private fun MoreActions(items: List<FileItem>, enabled: Boolean, viewModel: BrowserViewModel) {
+private fun MoreActions(singleFile: FileItem?, enabled: Boolean, viewModel: BrowserViewModel) {
     var expanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    @Composable
+    fun Action(label: Int, onClick: () -> Unit) {
+        DropdownMenuItem(
+            text = { Text(stringResource(label)) },
+            onClick = {
+                expanded = false
+                onClick()
+            },
+        )
+    }
     Box {
         IconAction(R.drawable.ic_more, R.string.more_actions, enabled) { expanded = true }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            // Pastas não podem ser enviadas a outros apps.
-            if (items.isNotEmpty() && items.none { it.isDirectory }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.share)) },
-                    onClick = {
-                        expanded = false
-                        scope.launch { share(context, items) }
-                    },
-                )
-                if (items.size == 1) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.open_with)) },
-                        onClick = {
-                            expanded = false
-                            scope.launch { openInOtherApp(context, items.single(), choose = true) }
-                        },
-                    )
+            if (singleFile != null) {
+                Action(R.string.open_with) {
+                    scope.launch { openInOtherApp(context, singleFile, choose = true) }
                 }
             }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.rename)) },
-                onClick = {
-                    expanded = false
-                    viewModel.askRename()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.compress)) },
-                onClick = {
-                    expanded = false
-                    viewModel.askCompress()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.properties)) },
-                onClick = {
-                    expanded = false
-                    viewModel.showProperties()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.select_all)) },
-                onClick = {
-                    expanded = false
-                    viewModel.selectAll()
-                },
-            )
+            Action(R.string.compress, viewModel::askCompress)
+            Action(R.string.properties, viewModel::showProperties)
         }
     }
 }
