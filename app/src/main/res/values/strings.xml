@@ -40,6 +40,9 @@
 
     <string name="tab_description">Aba %1$d: %2$s</string>
 
+    <string name="open_menu">Abrir menu</string>
+    <string name="downloads">Downloads</string>
+    <string name="space">%1$s livres de %2$s</string>
     <string name="trash">Lixeira</string>
     <string name="move_to_trash">Mover para a lixeira</string>
     <plurals name="moved_to_trash">
@@ -97,7 +100,7 @@
     <string name="this_folder">Nesta pasta</string>
     <string name="show_in_folder">Mostrar na pasta</string>
 
-    <string name="sort">Ordenar</string>
+    <string name="more_options">Mais opções</string>
     <string name="sort_name">Nome</string>
     <string name="sort_date">Data</string>
     <string name="sort_size">Tamanho</string>

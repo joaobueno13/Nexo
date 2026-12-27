@@ -18,8 +18,8 @@ android {
         applicationId = "com.joaobueno13.nexo"
         minSdk = 30
         targetSdk = 37
-        versionCode = 13
-        versionName = "1.1.0-alfa3"
+        versionCode = 14
+        versionName = "1.1.0-alfa4"
     }
 
     signingConfigs {

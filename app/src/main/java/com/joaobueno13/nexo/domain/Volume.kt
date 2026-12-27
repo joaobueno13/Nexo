@@ -4,6 +4,9 @@ import java.nio.file.Path
 
 data class Volume(val root: Path, val name: String)
 
+/** Em bytes. */
+data class Space(val free: Long, val total: Long)
+
 data class Crumb(val name: String, val folder: Path)
 
 fun List<Volume>.containing(folder: Path): Volume? = find { folder.startsWith(it.root) }

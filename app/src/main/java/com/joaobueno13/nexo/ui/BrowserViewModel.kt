@@ -17,6 +17,7 @@ import com.joaobueno13.nexo.domain.FileItem
 import com.joaobueno13.nexo.domain.ListOptions
 import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.Rename
+import com.joaobueno13.nexo.domain.Space
 import com.joaobueno13.nexo.domain.Totals
 import com.joaobueno13.nexo.domain.TrashItem
 import com.joaobueno13.nexo.domain.Volume
@@ -109,6 +110,8 @@ data class BrowserState(
     val tabs: List<TabState>,
     val activeTab: Int,
     val volumes: List<Volume>,
+    /** Pela raiz de cada volume; lido só ao abrir o menu. */
+    val spaces: Map<Path, Space> = emptyMap(),
     val nameDialog: NameDialog? = null,
     val report: TrashReport? = null,
     val busy: Boolean = false,
@@ -207,6 +210,17 @@ class BrowserViewModel(
         loadJob = viewModelScope.launch {
             val items = withContext(Dispatchers.Default) { loaded.items.sortedWith(options.comparator()) }
             updateActiveTab { it.copy(content = FolderContent.Loaded(items)) }
+        }
+    }
+
+    fun loadSpaces() {
+        viewModelScope.launch {
+            for (volume in _state.value.volumes) {
+                val space = repository.space(volume.root)
+                _state.update {
+                    it.copy(spaces = if (space == null) it.spaces - volume.root else it.spaces + (volume.root to space))
+                }
+            }
         }
     }
 

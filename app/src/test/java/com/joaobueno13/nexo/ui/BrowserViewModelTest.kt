@@ -14,6 +14,7 @@ import com.joaobueno13.nexo.domain.ListOptions
 import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.SortKey
 import com.joaobueno13.nexo.domain.Rename
+import com.joaobueno13.nexo.domain.Space
 import com.joaobueno13.nexo.domain.Totals
 import com.joaobueno13.nexo.domain.TrashItem
 import com.joaobueno13.nexo.domain.TrashResult
@@ -62,6 +63,7 @@ class BrowserViewModelTest {
     private val queued = mutableListOf<Operation>()
     private var archiveInfo: ArchiveInfo? = null
     private var savedOptions = ListOptions()
+    private var spaces = emptyMap<Path, Space>()
     private var totals: Flow<Totals> = emptyFlow()
     private var found: Flow<List<FileItem>> = emptyFlow()
 
@@ -102,6 +104,7 @@ class BrowserViewModelTest {
                 return list(folder)
             }
             override fun search(folder: Path, text: String, options: ListOptions) = found
+            override suspend fun space(root: Path) = spaces[root]
             override fun measure(items: List<FileItem>) = totals
             override suspend fun createFolder(parent: Path, name: String) = change("pasta $name")
             override suspend fun createFile(parent: Path, name: String) = change("arquivo $name")
@@ -133,6 +136,19 @@ class BrowserViewModelTest {
     private fun item(path: Path) = FileItem(path, path.fileName.toString(), false, 0, 0)
 
     private val BrowserViewModel.active get() = state.value.active
+
+    @Test
+    fun `espaco so e lido ao abrir o menu e some se o cartao for removido`() {
+        val vm = viewModel(removable = { listOf(card) })
+        spaces = mapOf(root to Space(1, 2), card.root to Space(3, 4))
+        vm.refresh()
+        assertTrue(vm.state.value.spaces.isEmpty())
+        vm.loadSpaces()
+        assertEquals(spaces, vm.state.value.spaces)
+        spaces = mapOf(root to Space(1, 2))
+        vm.loadSpaces()
+        assertEquals(spaces, vm.state.value.spaces)
+    }
 
     @Test
     fun `voltar segue o historico e nao a hierarquia`() {

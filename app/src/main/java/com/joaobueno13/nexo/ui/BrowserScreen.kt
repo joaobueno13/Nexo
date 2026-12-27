@@ -36,6 +36,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
@@ -46,6 +47,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -53,6 +55,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -74,6 +77,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -136,96 +140,130 @@ fun BrowserScreen(
         key(prompt.current) { ConflictDialog(prompt, viewModel::resolveConflict, viewModel::cancelConflicts) }
     }
 
-    Scaffold(
-        topBar = {
-            // Fundo opaco: a lista rola por trás da barra.
-            Surface {
-                Column(
-                    Modifier.windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                    ),
-                ) {
-                    if (search != null) {
-                        SearchBar(
-                            search,
-                            breadcrumbs(search.folder, state.volumes).last().name,
-                            viewModel::search,
-                            viewModel::stopSearch,
-                            viewModel::closeSearch,
-                        )
-                    } else if (selecting) {
-                        SelectionBar(tab.selection.size, viewModel::clearSelection, viewModel::selectAll)
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
-                                key(state.activeTab) {
-                                    Breadcrumbs(tab.folder, state.volumes, viewModel::open)
-                                }
-                            }
-                            state.options?.let { options ->
-                                IconAction(R.drawable.ic_search, R.string.search, onClick = viewModel::openSearch)
-                                SortMenu(options, viewModel::changeOptions, onOpenAppearance)
-                            }
-                            IconAction(R.drawable.ic_delete, R.string.trash, onClick = onOpenTrash)
-                        }
-                    }
-                    if (state.busy || openingText) LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-            }
-        },
-        bottomBar = {
-            val actions = selecting && search == null
-            // A seleção tem prioridade; o que foi copiado volta a aparecer quando ela termina.
-            val clipboard = state.clipboard.takeIf { search == null && !selecting }
-            val hasPanel = actions || clipboard != null || operations.running != null
-            if (hasPanel || search == null) {
-                BottomPanel(with(MaterialTheme.colorScheme) { if (hasPanel) surfaceContainer else surface }) {
-                    if (clipboard != null) {
-                        val canPaste = !state.busy && tab.content is FolderContent.Loaded
-                        PasteRow(clipboard, canPaste, viewModel::paste, viewModel::clearClipboard)
-                    }
-                    OperationRow(operations, queue::stopCurrent)
-                    if (actions) SelectionActions(viewModel.selectedItems(), enabled = !state.busy, viewModel)
-                    if (search == null) {
-                        TabDots(state, pager.currentPage) { scope.launch { pager.animateScrollToPage(it) } }
-                    }
-                }
-            }
-        },
-        floatingActionButton = {
-            if (!selecting && search == null && tab.content is FolderContent.Loaded) CreateButton(viewModel::askNewName)
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-        contentWindowInsets = WindowInsets.safeDrawing,
-    ) { padding ->
-        if (search != null) {
-            SearchResults(
-                search,
-                padding,
-                onOpen = { item ->
-                    if (item.isDirectory) {
-                        viewModel.closeSearch()
-                        viewModel.open(item.path)
-                    } else {
-                        openFile(item)
+    // Fora do histórico de pastas: com o menu aberto, "voltar" só o fecha.
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    ModalNavigationDrawer(
+        drawerContent = {
+            PlacesMenu(
+                state,
+                drawer,
+                onOpenFolder = { folder ->
+                    scope.launch { drawer.close() }
+                    viewModel.open(folder)
+                },
+                onOpenTrash = {
+                    // Fecha antes: a lixeira troca a tela, e o menu voltaria aberto.
+                    scope.launch {
+                        drawer.snapTo(DrawerValue.Closed)
+                        onOpenTrash()
                     }
                 },
-                onShowInFolder = viewModel::showInFolder,
             )
-            return@Scaffold
-        }
-        HorizontalPager(pager, key = { it }) { page ->
-            // Um toque com a página ainda em movimento agiria na outra aba.
-            fun ifActive(action: () -> Unit) {
-                if (page == state.activeTab) action()
+        },
+        drawerState = drawer,
+        // Fechado, arrastar troca de aba.
+        gesturesEnabled = drawer.isOpen,
+    ) {
+        Scaffold(
+            topBar = {
+                // Fundo opaco: a lista rola por trás da barra.
+                Surface {
+                    Column(
+                        Modifier.windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        ),
+                    ) {
+                        if (search != null) {
+                            SearchBar(
+                                search,
+                                breadcrumbs(search.folder, state.volumes).last().name,
+                                viewModel::search,
+                                viewModel::stopSearch,
+                                viewModel::closeSearch,
+                            )
+                        } else if (selecting) {
+                            SelectionBar(tab.selection.size, viewModel::clearSelection, viewModel::selectAll)
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconAction(R.drawable.ic_menu, R.string.open_menu) {
+                                    viewModel.loadSpaces()
+                                    scope.launch { drawer.open() }
+                                }
+                                Text(
+                                    breadcrumbs(tab.folder, state.volumes).last().name,
+                                    Modifier.weight(1f).semantics { heading() },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                state.options?.let { options ->
+                                    IconAction(R.drawable.ic_search, R.string.search, onClick = viewModel::openSearch)
+                                    OptionsMenu(options, viewModel::changeOptions, onOpenAppearance)
+                                }
+                            }
+                        }
+                        // Também durante a seleção, para a lista não pular.
+                        if (search == null) {
+                            key(state.activeTab) { Breadcrumbs(tab.folder, state.volumes, viewModel::open) }
+                        }
+                        if (state.busy || openingText) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            bottomBar = {
+                val actions = selecting && search == null
+                // A seleção tem prioridade; o que foi copiado volta a aparecer quando ela termina.
+                val clipboard = state.clipboard.takeIf { search == null && !selecting }
+                val hasPanel = actions || clipboard != null || operations.running != null
+                if (hasPanel || search == null) {
+                    BottomPanel(with(MaterialTheme.colorScheme) { if (hasPanel) surfaceContainer else surface }) {
+                        if (clipboard != null) {
+                            val canPaste = !state.busy && tab.content is FolderContent.Loaded
+                            PasteRow(clipboard, canPaste, viewModel::paste, viewModel::clearClipboard)
+                        }
+                        OperationRow(operations, queue::stopCurrent)
+                        if (actions) SelectionActions(viewModel.selectedItems(), enabled = !state.busy, viewModel)
+                        if (search == null) {
+                            TabDots(state, pager.currentPage) { scope.launch { pager.animateScrollToPage(it) } }
+                        }
+                    }
+                }
+            },
+            floatingActionButton = {
+                if (!selecting && search == null && tab.content is FolderContent.Loaded) CreateButton(viewModel::askNewName)
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+            contentWindowInsets = WindowInsets.safeDrawing,
+        ) { padding ->
+            if (search != null) {
+                SearchResults(
+                    search,
+                    padding,
+                    onOpen = { item ->
+                        if (item.isDirectory) {
+                            viewModel.closeSearch()
+                            viewModel.open(item.path)
+                        } else {
+                            openFile(item)
+                        }
+                    },
+                    onShowInFolder = viewModel::showInFolder,
+                )
+                return@Scaffold
             }
-            TabContent(
-                state.tabs[page],
-                padding,
-                onOpenFolder = { ifActive { viewModel.open(it) } },
-                onOpenFile = { ifActive { openFile(it) } },
-                onToggle = { ifActive { viewModel.toggleSelection(it) } },
-            )
+            HorizontalPager(pager, key = { it }) { page ->
+                // Um toque com a página ainda em movimento agiria na outra aba.
+                fun ifActive(action: () -> Unit) {
+                    if (page == state.activeTab) action()
+                }
+                TabContent(
+                    state.tabs[page],
+                    padding,
+                    onOpenFolder = { ifActive { viewModel.open(it) } },
+                    onOpenFile = { ifActive { openFile(it) } },
+                    onToggle = { ifActive { viewModel.toggleSelection(it) } },
+                )
+            }
         }
     }
 }
@@ -293,7 +331,13 @@ private fun Breadcrumbs(folder: Path, volumes: List<Volume>, onOpenFolder: (Path
     LaunchedEffect(folder, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
 
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 8.dp),
+        Modifier
+            .padding(horizontal = 12.dp)
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+            .clip(CircleShape)
+            .horizontalScroll(scroll)
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         VolumeCrumb(crumbs.first(), volumes, onOpenFolder)
@@ -535,7 +579,7 @@ private fun SelectionActions(items: List<FileItem>, enabled: Boolean, viewModel:
 }
 
 @Composable
-private fun SortMenu(options: ListOptions, onChange: (ListOptions) -> Unit, onOpenAppearance: () -> Unit) {
+private fun OptionsMenu(options: ListOptions, onChange: (ListOptions) -> Unit, onOpenAppearance: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     @Composable
     fun Option(label: Int, checked: Boolean, role: Role, changed: ListOptions) {
@@ -555,7 +599,7 @@ private fun SortMenu(options: ListOptions, onChange: (ListOptions) -> Unit, onOp
         )
     }
     Box {
-        IconAction(R.drawable.ic_sort, R.string.sort) { expanded = true }
+        IconAction(R.drawable.ic_more, R.string.more_options) { expanded = true }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             for (key in SortKey.entries) {
                 val label = when (key) {

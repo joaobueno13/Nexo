@@ -2,6 +2,7 @@ package com.joaobueno13.nexo.data
 
 import com.joaobueno13.nexo.domain.FileItem
 import com.joaobueno13.nexo.domain.ListOptions
+import com.joaobueno13.nexo.domain.Space
 import com.joaobueno13.nexo.domain.Totals
 import com.joaobueno13.nexo.domain.isValidName
 import com.joaobueno13.nexo.domain.searchable
@@ -35,6 +36,9 @@ interface FileRepository {
 
     /** Soma [items] e o conteúdo das pastas. Emite parciais, no máximo 2 por segundo, e o resultado. */
     fun measure(items: List<FileItem>): Flow<Totals>
+
+    /** Null quando o armazenamento não está mais disponível. */
+    suspend fun space(root: Path): Space?
 
     /** As operações abaixo lançam [FileAlreadyExistsException] se o nome estiver ocupado. */
     @Throws(IOException::class)
@@ -102,6 +106,11 @@ class LocalFileRepository : FileRepository {
         }
         emit(totals)
     }.flowOn(Dispatchers.IO)
+
+    override suspend fun space(root: Path) = withContext(Dispatchers.IO) {
+        val file = root.toFile()
+        Space(file.usableSpace, file.totalSpace).takeIf { it.total > 0 }
+    }
 
     private suspend fun read(folder: Path, showHidden: Boolean): List<FileItem> = coroutineScope {
         val paths = ArrayList<Path>()
