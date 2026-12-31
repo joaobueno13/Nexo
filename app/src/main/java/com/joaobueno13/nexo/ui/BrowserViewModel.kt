@@ -1,6 +1,6 @@
 package com.joaobueno13.nexo.ui
 
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.joaobueno13.nexo.data.ArchiveRepository
@@ -14,6 +14,7 @@ import com.joaobueno13.nexo.domain.Conflict
 import com.joaobueno13.nexo.domain.ConflictChoice
 import com.joaobueno13.nexo.domain.FailureReason
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.FileKind
 import com.joaobueno13.nexo.domain.ListOptions
 import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.Rename
@@ -24,6 +25,7 @@ import com.joaobueno13.nexo.domain.Volume
 import com.joaobueno13.nexo.domain.containing
 import com.joaobueno13.nexo.domain.isSystemFolder
 import com.joaobueno13.nexo.domain.isValidName
+import com.joaobueno13.nexo.domain.ofKind
 import java.io.IOException
 import java.nio.file.AccessDeniedException
 import java.nio.file.FileAlreadyExistsException
@@ -40,7 +42,10 @@ import kotlinx.coroutines.withContext
 
 sealed interface FolderContent {
     data object Loading : FolderContent
-    data class Loaded(val items: List<FileItem>) : FolderContent
+
+    /** [items] é o que aparece; [all] inclui o que o filtro escondeu. */
+    data class Loaded(val items: List<FileItem>, val all: List<FileItem> = items) : FolderContent
+
     data class Failed(val error: FolderError) : FolderContent
 }
 
@@ -48,7 +53,7 @@ enum class FolderError { ACCESS_DENIED, NOT_FOUND, VOLUME_REMOVED, OTHER }
 
 /** Uma passagem por uma pasta; guarda a rolagem para quando o usuário voltar a ela. */
 class Visit(val folder: Path) {
-    val scroll = LazyListState()
+    val scroll = LazyGridState()
 
     /** Item a deixar visível na primeira leitura. */
     var reveal: Path? = null
@@ -59,6 +64,8 @@ data class TabState(
     val history: List<Visit> = emptyList(),
     val content: FolderContent = FolderContent.Loading,
     val selection: Set<Path> = emptySet(),
+    /** Continua ao mudar de pasta; não é salvo, para arquivos não parecerem perdidos ao reabrir o app. */
+    val filter: FileKind? = null,
 ) {
     val folder: Path get() = visit.folder
 }
@@ -153,7 +160,7 @@ class BrowserViewModel(
     fun open(folder: Path) {
         val tab = _state.value.active
         if (folder == tab.folder) return
-        updateActiveTab { TabState(Visit(folder), it.history + it.visit) }
+        updateActiveTab { TabState(Visit(folder), it.history + it.visit, filter = it.filter) }
         refresh()
     }
 
@@ -162,7 +169,7 @@ class BrowserViewModel(
         if (_state.value.search != null) return closeSearch()
         if (_state.value.active.selection.isNotEmpty()) return clearSelection()
         val previous = _state.value.active.history.lastOrNull() ?: return
-        updateActiveTab { TabState(previous, it.history.dropLast(1)) }
+        updateActiveTab { TabState(previous, it.history.dropLast(1), filter = it.filter) }
         refresh()
     }
 
@@ -181,8 +188,8 @@ class BrowserViewModel(
             _state.update { it.copy(volumes = volumes) }
             val options = _state.value.options ?: savedOptions.load()
             _state.update { it.copy(options = options) }
-            val visit = _state.value.active.visit
-            val content = load(visit.folder, volumes, options)
+            val (visit, filter) = _state.value.active.let { it.visit to it.filter }
+            val content = load(visit.folder, volumes, options, filter)
             val present = (content as? FolderContent.Loaded)?.items?.mapTo(HashSet()) { it.path }.orEmpty()
             if (content is FolderContent.Loaded && visit.reveal != null) {
                 val index = content.items.indexOfFirst { it.path == visit.reveal }
@@ -193,8 +200,12 @@ class BrowserViewModel(
         }
     }
 
-    /** Vale para as duas abas, que voltam ao topo da lista. */
+    /** Vale para as duas abas. Mudar a ordem ou os ocultos volta ao topo da lista. */
     fun changeOptions(options: ListOptions) {
+        viewModelScope.launch { savedOptions.save(options) }
+        if (options == _state.value.options?.copy(grid = options.grid)) {
+            return _state.update { it.copy(options = options) }
+        }
         val sameItems = options.showHidden == _state.value.options?.showHidden
         val loaded = (_state.value.active.content as? FolderContent.Loaded).takeIf { sameItems }
         _state.update { state ->
@@ -203,13 +214,35 @@ class BrowserViewModel(
                 tabs = state.tabs.map { it.copy(visit = Visit(it.folder), content = FolderContent.Loading) },
             )
         }
-        viewModelScope.launch { savedOptions.save(options) }
-        if (loaded == null) return refresh()
-        // Mudar só a ordem dispensa reler a pasta, o que é lento quando ela é grande.
-        loadJob?.cancel()
+        rearrange(loaded, options)
+    }
+
+    /** Vale para a aba visível, que volta ao topo da lista. */
+    fun setFilter(filter: FileKind?) {
+        val options = _state.value.options ?: return
+        val loaded = _state.value.active.content as? FolderContent.Loaded
+        updateActiveTab {
+            it.copy(
+                visit = Visit(it.folder),
+                content = FolderContent.Loading,
+                selection = emptySet(),
+                filter = filter,
+            )
+        }
+        rearrange(loaded, options)
+    }
+
+    /** Mudar só a ordem ou o filtro dispensa reler a pasta, o que é lento quando ela é grande. */
+    private fun rearrange(loaded: FolderContent.Loaded?, options: ListOptions) {
+        // Com uma leitura em andamento, o que está na tela pode estar desatualizado.
+        if (loaded == null || loadJob?.isActive == true) return refresh()
+        val filter = _state.value.active.filter
         loadJob = viewModelScope.launch {
-            val items = withContext(Dispatchers.Default) { loaded.items.sortedWith(options.comparator()) }
-            updateActiveTab { it.copy(content = FolderContent.Loaded(items)) }
+            val content = withContext(Dispatchers.Default) {
+                val all = loaded.all.sortedWith(options.comparator())
+                FolderContent.Loaded(all.ofKind(filter), all)
+            }
+            updateActiveTab { it.copy(content = content) }
         }
     }
 
@@ -507,10 +540,12 @@ class BrowserViewModel(
         }
     }
 
-    private suspend fun load(folder: Path, volumes: List<Volume>, options: ListOptions): FolderContent {
+    private suspend fun load(folder: Path, volumes: List<Volume>, options: ListOptions, filter: FileKind?): FolderContent {
         if (volumes.containing(folder) == null) return FolderContent.Failed(FolderError.VOLUME_REMOVED)
         return try {
-            FolderContent.Loaded(repository.list(folder, options))
+            val all = repository.list(folder, options)
+            val shown = if (filter == null) all else withContext(Dispatchers.Default) { all.ofKind(filter) }
+            FolderContent.Loaded(shown, all)
         } catch (e: IOException) {
             FolderContent.Failed(folderError(e))
         }

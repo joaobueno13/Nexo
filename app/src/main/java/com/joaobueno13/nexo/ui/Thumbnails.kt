@@ -17,10 +17,10 @@ import kotlinx.coroutines.withContext
 /** Sem [image], o arquivo não tem miniatura; guardado para não tentar de novo a cada rolagem. */
 private class Thumbnail(val image: Bitmap?)
 
-private val cache = object : LruCache<FileItem, Thumbnail>(
+private val cache = object : LruCache<Pair<FileItem, Int>, Thumbnail>(
     (Runtime.getRuntime().maxMemory() / 16).toInt(),
 ) {
-    override fun sizeOf(key: FileItem, value: Thumbnail) = value.image?.allocationByteCount ?: 256
+    override fun sizeOf(key: Pair<FileItem, Int>, value: Thumbnail) = value.image?.allocationByteCount ?: 256
 }
 
 private val decoders = Dispatchers.IO.limitedParallelism(2)
@@ -28,8 +28,10 @@ private val decoders = Dispatchers.IO.limitedParallelism(2)
 /** Null enquanto carrega ou quando não há. Sair da tela antes da vez cancela a leitura. */
 @Composable
 internal fun thumbnail(item: FileItem, sizePx: Int): ImageBitmap? {
-    val thumbnail by produceState(cache[item], item) {
-        if (value == null) value = withContext(decoders) { decode(item, sizePx) }.also { cache.put(item, it) }
+    // O tamanho faz parte da chave: a miniatura da lista ficaria borrada na grade.
+    val key = item to sizePx
+    val thumbnail by produceState(cache[key], key) {
+        if (value == null) value = withContext(decoders) { decode(item, sizePx) }.also { cache.put(key, it) }
     }
     return thumbnail?.image?.asImageBitmap()
 }

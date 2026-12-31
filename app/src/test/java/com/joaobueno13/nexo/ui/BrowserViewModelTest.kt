@@ -10,6 +10,7 @@ import com.joaobueno13.nexo.domain.Conflict
 import com.joaobueno13.nexo.domain.ConflictChoice
 import com.joaobueno13.nexo.domain.FailureReason
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.FileKind
 import com.joaobueno13.nexo.domain.ListOptions
 import com.joaobueno13.nexo.domain.Operation
 import com.joaobueno13.nexo.domain.SortKey
@@ -496,6 +497,38 @@ class BrowserViewModelTest {
 
         vm.changeOptions(byName.copy(showHidden = true))
         assertEquals(2, listed.size)
+    }
+
+    @Test
+    fun `filtro esconde sem reler, mantem as pastas e so seleciona o que aparece`() {
+        val folder = item(root.resolve("sub")).copy(isDirectory = true)
+        val photo = item(root.resolve("a.jpg"))
+        val vm = viewModel { listOf(folder, photo, item(root.resolve("b.pdf"))) }
+        fun shown() = runBlocking { vm.state.first { it.active.content is FolderContent.Loaded } }
+            .let { (it.active.content as FolderContent.Loaded).items }
+        vm.refresh()
+        shown()
+        vm.setFilter(FileKind.IMAGE)
+        assertEquals(listOf(folder, photo), shown())
+        assertEquals(1, listed.size)
+        vm.selectAll()
+        assertEquals(setOf(folder.path, photo.path), vm.active.selection)
+
+        vm.open(folder.path)
+        assertEquals("continua na subpasta", listOf(folder, photo), shown())
+        vm.setFilter(null)
+        assertEquals(3, shown().size)
+    }
+
+    @Test
+    fun `mudar para grade nao rele nem perde a rolagem`() {
+        val vm = viewModel()
+        vm.refresh()
+        val before = runBlocking { vm.state.first { it.active.content is FolderContent.Loaded } }.active
+        vm.changeOptions(ListOptions(grid = true))
+        assertEquals(ListOptions(grid = true), savedOptions)
+        assertSame(before, vm.active)
+        assertEquals(1, listed.size)
     }
 
     @Test

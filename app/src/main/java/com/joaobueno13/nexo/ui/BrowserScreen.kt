@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,9 +27,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -43,6 +46,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -69,6 +73,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -83,11 +88,14 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.joaobueno13.nexo.R
 import com.joaobueno13.nexo.domain.Crumb
 import com.joaobueno13.nexo.domain.FileItem
+import com.joaobueno13.nexo.domain.FileKind
 import com.joaobueno13.nexo.domain.ListOptions
 import com.joaobueno13.nexo.domain.SortKey
 import com.joaobueno13.nexo.domain.Volume
@@ -198,13 +206,20 @@ fun BrowserScreen(
                                 )
                                 state.options?.let { options ->
                                     IconAction(R.drawable.ic_search, R.string.search, onClick = viewModel::openSearch)
-                                    OptionsMenu(options, viewModel::changeOptions, onOpenAppearance)
+                                    OptionsMenu(
+                                        options,
+                                        tab.filter,
+                                        viewModel::changeOptions,
+                                        viewModel::setFilter,
+                                        onOpenAppearance,
+                                    )
                                 }
                             }
                         }
                         // Também durante a seleção, para a lista não pular.
                         if (search == null) {
                             key(state.activeTab) { Breadcrumbs(tab.folder, state.volumes, viewModel::open) }
+                            tab.filter?.let { kind -> FilterChip(kind) { viewModel.setFilter(null) } }
                         }
                         if (state.busy || openingText) LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
@@ -258,6 +273,7 @@ fun BrowserScreen(
                 }
                 TabContent(
                     state.tabs[page],
+                    state.options?.grid == true,
                     padding,
                     onOpenFolder = { ifActive { viewModel.open(it) } },
                     onOpenFile = { ifActive { openFile(it) } },
@@ -271,6 +287,7 @@ fun BrowserScreen(
 @Composable
 private fun TabContent(
     tab: TabState,
+    grid: Boolean,
     padding: PaddingValues,
     onOpenFolder: (Path) -> Unit,
     onOpenFile: (FileItem) -> Unit,
@@ -284,13 +301,14 @@ private fun TabContent(
         is FolderContent.Failed -> Message(padding, content.error.message)
         is FolderContent.Loaded ->
             if (content.items.isEmpty()) {
-                Message(padding, R.string.empty_folder)
+                Message(padding, if (content.all.isEmpty()) R.string.empty_folder else R.string.nothing_of_kind)
             } else {
                 key(tab.visit) {
                     FileList(
                         content.items,
                         tab.selection,
                         tab.visit.scroll,
+                        grid,
                         padding,
                         onOpenFolder = onOpenFolder,
                         onOpenFile = onOpenFile,
@@ -409,31 +427,62 @@ internal val FolderError.message: Int
 private fun FileList(
     items: List<FileItem>,
     selection: Set<Path>,
-    scroll: LazyListState,
+    scroll: LazyGridState,
+    grid: Boolean,
     padding: PaddingValues,
     onOpenFolder: (Path) -> Unit,
     onOpenFile: (FileItem) -> Unit,
     onToggle: (Path) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = padding) {
+    // A lista é uma grade de uma coluna: assim a rolagem se mantém ao trocar a visualização.
+    val columns = if (grid) GridCells.Adaptive(GRID_CELL_MIN) else GridCells.Fixed(1)
+    LazyVerticalGrid(columns, Modifier.fillMaxSize(), state = scroll, contentPadding = padding) {
         items(items, key = { it.name }, contentType = { it.isDirectory }) { item ->
-            FileRow(
-                item,
-                selected = item.path in selection,
-                onClick = {
-                    if (selection.isNotEmpty()) {
-                        onToggle(item.path)
-                    } else if (item.isDirectory) {
-                        onOpenFolder(item.path)
-                    } else {
-                        onOpenFile(item)
-                    }
-                },
-                onLongClick = { onToggle(item.path) },
-            )
+            val selected = item.path in selection
+            val onClick = {
+                if (selection.isNotEmpty()) {
+                    onToggle(item.path)
+                } else if (item.isDirectory) {
+                    onOpenFolder(item.path)
+                } else {
+                    onOpenFile(item)
+                }
+            }
+            val onLongClick = { onToggle(item.path) }
+            if (grid) FileCell(item, selected, onClick, onLongClick) else FileRow(item, onClick, selected, onLongClick)
         }
         // Espaço para o último item não ficar atrás do botão de criar.
-        item(contentType = "espaço") { Spacer(Modifier.height(88.dp)) }
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = "espaço") { Spacer(Modifier.height(88.dp)) }
+    }
+}
+
+@Composable
+private fun FileCell(item: FileItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Column(
+        Modifier
+            .padding(4.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .semantics { this.selected = selected }
+            .combinedClickable(
+                onLongClickLabel = stringResource(R.string.select),
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        FileIcon(item, selected, Modifier.fillMaxWidth().aspectRatio(1f), GRID_CELL_MIN, iconSize = 56.dp)
+        Text(
+            item.name,
+            Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+            // Sempre duas linhas, para as células da mesma fila ficarem alinhadas.
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -466,7 +515,7 @@ internal fun FileRow(
                 )
             }
         },
-        leadingContent = { FileIcon(item, selected) },
+        leadingContent = { FileIcon(item, selected, Modifier.size(THUMBNAIL_SIZE), THUMBNAIL_SIZE, iconSize = 24.dp) },
         trailingContent = trailing,
         colors = ListItemDefaults.colors(
             containerColor = if (selected) {
@@ -486,11 +535,11 @@ internal fun FileRow(
 }
 
 @Composable
-private fun FileIcon(item: FileItem, selected: Boolean) {
+private fun FileIcon(item: FileItem, selected: Boolean, modifier: Modifier, thumbnailSize: Dp, iconSize: Dp) {
     val description = stringResource(if (item.isDirectory) R.string.folder else R.string.file)
-    Box(Modifier.size(THUMBNAIL_SIZE), contentAlignment = Alignment.Center) {
+    Box(modifier, contentAlignment = Alignment.Center) {
         val image = if (!selected && remember(item) { hasThumbnail(item) }) {
-            thumbnail(item, with(LocalDensity.current) { THUMBNAIL_SIZE.roundToPx() })
+            thumbnail(item, with(LocalDensity.current) { thumbnailSize.roundToPx() })
         } else {
             null
         }
@@ -511,6 +560,7 @@ private fun FileIcon(item: FileItem, selected: Boolean) {
                     },
                 ),
                 description,
+                Modifier.size(iconSize),
                 tint = if (selected || item.isDirectory) {
                     MaterialTheme.colorScheme.primary
                 } else {
@@ -522,6 +572,9 @@ private fun FileIcon(item: FileItem, selected: Boolean) {
 }
 
 private val THUMBNAIL_SIZE = 40.dp
+
+/** Três colunas nos celulares comuns. */
+private val GRID_CELL_MIN = 112.dp
 
 @Composable
 internal fun Message(padding: PaddingValues, text: Int) =
@@ -578,16 +631,56 @@ private fun SelectionActions(items: List<FileItem>, enabled: Boolean, viewModel:
     }
 }
 
+/** Lembra que parte da pasta está escondida e desfaz com um toque. */
 @Composable
-private fun OptionsMenu(options: ListOptions, onChange: (ListOptions) -> Unit, onOpenAppearance: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+private fun FilterChip(kind: FileKind, onRemove: () -> Unit) {
+    InputChip(
+        selected = true,
+        onClick = onRemove,
+        label = { Text(stringResource(kind.label)) },
+        modifier = Modifier.padding(horizontal = 16.dp),
+        trailingIcon = {
+            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.remove_filter), Modifier.size(18.dp))
+        },
+    )
+}
+
+private val FileKind.label: Int
+    get() = when (this) {
+        FileKind.IMAGE -> R.string.kind_image
+        FileKind.VIDEO -> R.string.kind_video
+        FileKind.AUDIO -> R.string.kind_audio
+        FileKind.DOCUMENT -> R.string.kind_document
+        FileKind.ARCHIVE -> R.string.kind_archive
+        FileKind.APP -> R.string.kind_app
+    }
+
+private val SortKey.label: Int
+    get() = when (this) {
+        SortKey.NAME -> R.string.sort_name
+        SortKey.DATE -> R.string.sort_date
+        SortKey.SIZE -> R.string.sort_size
+        SortKey.TYPE -> R.string.sort_type
+    }
+
+private enum class MenuPage { MAIN, FILTER, SORT }
+
+@Composable
+private fun OptionsMenu(
+    options: ListOptions,
+    filter: FileKind?,
+    onChange: (ListOptions) -> Unit,
+    onFilter: (FileKind?) -> Unit,
+    onOpenAppearance: () -> Unit,
+) {
+    var page by remember { mutableStateOf<MenuPage?>(null) }
     @Composable
-    fun Option(label: Int, checked: Boolean, role: Role, changed: ListOptions) {
+    fun Option(label: Int, checked: Boolean, role: Role, onPick: () -> Unit) {
         DropdownMenuItem(
             text = { Text(stringResource(label)) },
             onClick = {
-                expanded = false
-                if (changed != options) onChange(changed)
+                page = null
+                onPick()
             },
             modifier = Modifier.semantics {
                 this.role = role
@@ -598,39 +691,50 @@ private fun OptionsMenu(options: ListOptions, onChange: (ListOptions) -> Unit, o
             },
         )
     }
+    @Composable
+    fun Submenu(label: Int, value: Int, target: MenuPage) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.menu_value, stringResource(label), stringResource(value))) },
+            onClick = { page = target },
+            trailingIcon = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
+        )
+    }
     Box {
-        IconAction(R.drawable.ic_more, R.string.more_options) { expanded = true }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            for (key in SortKey.entries) {
-                val label = when (key) {
-                    SortKey.NAME -> R.string.sort_name
-                    SortKey.DATE -> R.string.sort_date
-                    SortKey.SIZE -> R.string.sort_size
-                    SortKey.TYPE -> R.string.sort_type
-                }
-                Option(label, key == options.sortKey, Role.RadioButton, options.copy(sortKey = key))
+        IconAction(R.drawable.ic_more, R.string.more_options) { page = MenuPage.MAIN }
+        // Um menu por página: cada um abre do topo e com a largura do próprio conteúdo.
+        DropdownMenu(page == MenuPage.MAIN, onDismissRequest = { page = null }) {
+            Option(R.string.grid_view, options.grid, Role.Checkbox) { onChange(options.copy(grid = !options.grid)) }
+            Submenu(R.string.filter, filter?.label ?: R.string.filter_all, MenuPage.FILTER)
+            Submenu(R.string.sort, options.sortKey.label, MenuPage.SORT)
+            Option(R.string.show_hidden, options.showHidden, Role.Checkbox) {
+                onChange(options.copy(showHidden = !options.showHidden))
             }
-            HorizontalDivider()
-            Option(
-                R.string.descending,
-                options.descending,
-                Role.Checkbox,
-                options.copy(descending = !options.descending),
-            )
-            Option(
-                R.string.show_hidden,
-                options.showHidden,
-                Role.Checkbox,
-                options.copy(showHidden = !options.showHidden),
-            )
             HorizontalDivider()
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.appearance)) },
                 onClick = {
-                    expanded = false
+                    page = null
                     onOpenAppearance()
                 },
             )
+        }
+        DropdownMenu(page == MenuPage.FILTER, onDismissRequest = { page = null }) {
+            for (kind in listOf(null) + FileKind.entries) {
+                Option(kind?.label ?: R.string.filter_all, kind == filter, Role.RadioButton) {
+                    if (kind != filter) onFilter(kind)
+                }
+            }
+        }
+        DropdownMenu(page == MenuPage.SORT, onDismissRequest = { page = null }) {
+            for (key in SortKey.entries) {
+                Option(key.label, key == options.sortKey, Role.RadioButton) {
+                    if (key != options.sortKey) onChange(options.copy(sortKey = key))
+                }
+            }
+            HorizontalDivider()
+            Option(R.string.descending, options.descending, Role.Checkbox) {
+                onChange(options.copy(descending = !options.descending))
+            }
         }
     }
 }

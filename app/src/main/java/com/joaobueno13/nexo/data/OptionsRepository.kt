@@ -22,6 +22,7 @@ class LocalOptionsRepository(private val context: Context) : OptionsRepository {
             SortKey.entries.find { it.name == saved.getString("ordem", null) } ?: SortKey.NAME,
             saved.getBoolean("decrescente", false),
             saved.getBoolean("ocultos", false),
+            saved.getBoolean("grade", false),
         )
     }
 
@@ -30,6 +31,7 @@ class LocalOptionsRepository(private val context: Context) : OptionsRepository {
             putString("ordem", options.sortKey.name)
             putBoolean("decrescente", options.descending)
             putBoolean("ocultos", options.showHidden)
+            putBoolean("grade", options.grid)
         }
     }
 }

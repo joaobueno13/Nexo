@@ -9,6 +9,7 @@ data class ListOptions(
     val sortKey: SortKey = SortKey.NAME,
     val descending: Boolean = false,
     val showHidden: Boolean = false,
+    val grid: Boolean = false,
 ) {
     /** Pastas sempre primeiro. O tamanho delas não é conhecido, então ali vale o nome. */
     fun comparator(): Comparator<FileItem> {

@@ -15,6 +15,16 @@ class FileNameTest {
     }
 
     @Test
+    fun `tipo de arquivo vem da extensao`() {
+        val expected = mapOf(
+            "foto.JPG" to FileKind.IMAGE, "a.mkv" to FileKind.VIDEO, "a.opus" to FileKind.AUDIO,
+            "a.pdf" to FileKind.DOCUMENT, "notas.txt" to FileKind.DOCUMENT, "a.tar.gz" to FileKind.ARCHIVE,
+            "app.apk" to FileKind.APP, "a.xyz" to null, "sem extensao" to null,
+        )
+        for ((name, kind) in expected) assertEquals(name, kind, fileKind(name))
+    }
+
+    @Test
     fun `aceita nomes comuns`() {
         for (name in listOf("foto.jpg", "Relatório 2026", ".nomedia", "a")) assertTrue(name, isValidName(name))
     }
