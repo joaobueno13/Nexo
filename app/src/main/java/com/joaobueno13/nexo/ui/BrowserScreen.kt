@@ -122,6 +122,8 @@ fun BrowserScreen(
     }
     val tab = state.active
     val search = state.search
+    val collection = state.collection
+    val inFolder = search == null && collection == null
     val selecting = tab.selection.isNotEmpty()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -136,7 +138,7 @@ fun BrowserScreen(
     // Só ao parar: ler a pasta durante o gesto seria desperdício se o usuário voltasse.
     LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect(viewModel::selectTab) }
     val snackbar = remember { SnackbarHostState() }
-    BackHandler(enabled = search != null || selecting || tab.history.isNotEmpty(), onBack = viewModel::goBack)
+    BackHandler(enabled = !inFolder || selecting || tab.history.isNotEmpty(), onBack = viewModel::goBack)
     ReportSnackbar(state.report, snackbar, viewModel)
     state.nameDialog?.let { NameDialog(it, state.busy, viewModel::confirmName, viewModel::dismissNameDialog) }
 
@@ -158,6 +160,10 @@ fun BrowserScreen(
                 onOpenFolder = { folder ->
                     scope.launch { drawer.close() }
                     viewModel.open(folder)
+                },
+                onOpenCollection = { kind ->
+                    scope.launch { drawer.close() }
+                    viewModel.openCollection(kind)
                 },
                 onOpenTrash = {
                     // Fecha antes: a lixeira troca a tela, e o menu voltaria aberto.
@@ -189,7 +195,7 @@ fun BrowserScreen(
                                 viewModel::stopSearch,
                                 viewModel::closeSearch,
                             )
-                        } else if (selecting) {
+                        } else if (selecting && collection == null) {
                             SelectionBar(tab.selection.size, viewModel::clearSelection, viewModel::selectAll)
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -198,13 +204,17 @@ fun BrowserScreen(
                                     scope.launch { drawer.open() }
                                 }
                                 Text(
-                                    breadcrumbs(tab.folder, state.volumes).last().name,
+                                    if (collection != null) {
+                                        stringResource(collection.kind.label)
+                                    } else {
+                                        breadcrumbs(tab.folder, state.volumes).last().name
+                                    },
                                     Modifier.weight(1f).semantics { heading() },
                                     style = MaterialTheme.typography.titleLarge,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                state.options?.let { options ->
+                                state.options?.takeIf { collection == null }?.let { options ->
                                     IconAction(R.drawable.ic_search, R.string.search, onClick = viewModel::openSearch)
                                     OptionsMenu(
                                         options,
@@ -217,7 +227,7 @@ fun BrowserScreen(
                             }
                         }
                         // Também durante a seleção, para a lista não pular.
-                        if (search == null) {
+                        if (inFolder) {
                             key(state.activeTab) { Breadcrumbs(tab.folder, state.volumes, viewModel::open) }
                             tab.filter?.let { kind -> FilterChip(kind) { viewModel.setFilter(null) } }
                         }
@@ -226,11 +236,11 @@ fun BrowserScreen(
                 }
             },
             bottomBar = {
-                val actions = selecting && search == null
+                val actions = selecting && inFolder
                 // A seleção tem prioridade; o que foi copiado volta a aparecer quando ela termina.
-                val clipboard = state.clipboard.takeIf { search == null && !selecting }
+                val clipboard = state.clipboard.takeIf { inFolder && !selecting }
                 val hasPanel = actions || clipboard != null || operations.running != null
-                if (hasPanel || search == null) {
+                if (hasPanel || inFolder) {
                     BottomPanel(with(MaterialTheme.colorScheme) { if (hasPanel) surfaceContainer else surface }) {
                         if (clipboard != null) {
                             val canPaste = !state.busy && tab.content is FolderContent.Loaded
@@ -238,14 +248,14 @@ fun BrowserScreen(
                         }
                         OperationRow(operations, queue::stopCurrent)
                         if (actions) SelectionActions(viewModel.selectedItems(), enabled = !state.busy, viewModel)
-                        if (search == null) {
+                        if (inFolder) {
                             TabDots(state, pager.currentPage) { scope.launch { pager.animateScrollToPage(it) } }
                         }
                     }
                 }
             },
             floatingActionButton = {
-                if (!selecting && search == null && tab.content is FolderContent.Loaded) CreateButton(viewModel::askNewName)
+                if (!selecting && inFolder && tab.content is FolderContent.Loaded) CreateButton(viewModel::askNewName)
             },
             snackbarHost = { SnackbarHost(snackbar) },
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -264,6 +274,10 @@ fun BrowserScreen(
                     },
                     onShowInFolder = viewModel::showInFolder,
                 )
+                return@Scaffold
+            }
+            if (collection != null) {
+                CollectionContent(collection, padding, ::openFile, viewModel::showInFolder)
                 return@Scaffold
             }
             HorizontalPager(pager, key = { it }) { page ->
@@ -294,10 +308,7 @@ private fun TabContent(
     onToggle: (Path) -> Unit,
 ) {
     when (val content = tab.content) {
-        FolderContent.Loading -> Centered(padding) {
-            val loading = stringResource(R.string.loading)
-            CircularProgressIndicator(Modifier.semantics { contentDescription = loading })
-        }
+        FolderContent.Loading -> LoadingIndicator(padding)
         is FolderContent.Failed -> Message(padding, content.error.message)
         is FolderContent.Loaded ->
             if (content.items.isEmpty()) {
@@ -457,7 +468,13 @@ private fun FileList(
 }
 
 @Composable
-private fun FileCell(item: FileItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+internal fun FileCell(
+    item: FileItem,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onLongClickLabel: String = stringResource(R.string.select),
+) {
     Column(
         Modifier
             .padding(4.dp)
@@ -465,7 +482,7 @@ private fun FileCell(item: FileItem, selected: Boolean, onClick: () -> Unit, onL
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .semantics { this.selected = selected }
             .combinedClickable(
-                onLongClickLabel = stringResource(R.string.select),
+                onLongClickLabel = onLongClickLabel,
                 onLongClick = onLongClick,
                 onClick = onClick,
             )
@@ -574,7 +591,13 @@ private fun FileIcon(item: FileItem, selected: Boolean, modifier: Modifier, thum
 private val THUMBNAIL_SIZE = 40.dp
 
 /** Três colunas nos celulares comuns. */
-private val GRID_CELL_MIN = 112.dp
+internal val GRID_CELL_MIN = 112.dp
+
+@Composable
+internal fun LoadingIndicator(padding: PaddingValues) = Centered(padding) {
+    val loading = stringResource(R.string.loading)
+    CircularProgressIndicator(Modifier.semantics { contentDescription = loading })
+}
 
 @Composable
 internal fun Message(padding: PaddingValues, text: Int) =
@@ -645,7 +668,7 @@ private fun FilterChip(kind: FileKind, onRemove: () -> Unit) {
     )
 }
 
-private val FileKind.label: Int
+internal val FileKind.label: Int
     get() = when (this) {
         FileKind.IMAGE -> R.string.kind_image
         FileKind.VIDEO -> R.string.kind_video

@@ -2,6 +2,7 @@ package com.joaobueno13.nexo.ui
 
 import com.joaobueno13.nexo.data.ArchiveRepository
 import com.joaobueno13.nexo.data.FileRepository
+import com.joaobueno13.nexo.data.MediaRepository
 import com.joaobueno13.nexo.data.OptionsRepository
 import com.joaobueno13.nexo.data.TransferRepository
 import com.joaobueno13.nexo.data.TrashRepository
@@ -64,6 +65,7 @@ class BrowserViewModelTest {
     private val queued = mutableListOf<Operation>()
     private var archiveInfo: ArchiveInfo? = null
     private var savedOptions = ListOptions()
+    private var indexReads = 0
     private var spaces = emptyMap<Path, Space>()
     private var totals: Flow<Totals> = emptyFlow()
     private var found: Flow<List<FileItem>> = emptyFlow()
@@ -129,6 +131,12 @@ class BrowserViewModelTest {
                 savedOptions = options
             }
         },
+        object : MediaRepository {
+            override suspend fun list(kind: FileKind): List<FileItem> {
+                indexReads++
+                return listOf(item(camera.resolve("$kind")))
+            }
+        },
         { queued.add(it) },
         internal,
         removable,
@@ -140,7 +148,8 @@ class BrowserViewModelTest {
 
     @Test
     fun `espaco so e lido ao abrir o menu e some se o cartao for removido`() {
-        val vm = viewModel(removable = { listOf(card) })
+        var removable = listOf(card)
+        val vm = viewModel(removable = { removable })
         spaces = mapOf(root to Space(1, 2), card.root to Space(3, 4))
         vm.refresh()
         assertTrue(vm.state.value.spaces.isEmpty())
@@ -149,6 +158,9 @@ class BrowserViewModelTest {
         spaces = mapOf(root to Space(1, 2))
         vm.loadSpaces()
         assertEquals(spaces, vm.state.value.spaces)
+        removable = emptyList()
+        vm.loadSpaces()
+        assertEquals(listOf(internal), vm.state.value.volumes)
     }
 
     @Test
@@ -529,6 +541,32 @@ class BrowserViewModelTest {
         assertEquals(ListOptions(grid = true), savedOptions)
         assertSame(before, vm.active)
         assertEquals(1, listed.size)
+    }
+
+    @Test
+    fun `colecao le o indice so quando aberta e fecha ao voltar ou abrir pasta`() {
+        val vm = viewModel()
+        vm.open(photos)
+        vm.refresh()
+        assertEquals(0, indexReads)
+
+        vm.openCollection(FileKind.VIDEO)
+        val video = item(camera.resolve("VIDEO"))
+        assertEquals(MediaCollection(FileKind.VIDEO, FolderContent.Loaded(listOf(video))), vm.state.value.collection)
+        vm.goBack()
+        assertNull(vm.state.value.collection)
+        assertEquals(photos, vm.active.folder)
+
+        vm.openCollection(FileKind.VIDEO)
+        vm.open(photos)
+        assertNull("mesmo que a pasta já seja a atual", vm.state.value.collection)
+
+        vm.openCollection(FileKind.VIDEO)
+        vm.showInFolder(video)
+        assertNull(vm.state.value.collection)
+        assertEquals(camera, vm.active.folder)
+        vm.refresh()
+        assertEquals(3, indexReads)
     }
 
     @Test

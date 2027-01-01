@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.joaobueno13.nexo.R
+import com.joaobueno13.nexo.domain.FileKind
 import com.joaobueno13.nexo.domain.Space
 import com.joaobueno13.nexo.domain.containing
 import java.nio.file.Path
@@ -34,19 +35,21 @@ internal fun PlacesMenu(
     state: BrowserState,
     drawer: DrawerState,
     onOpenFolder: (Path) -> Unit,
+    onOpenCollection: (FileKind) -> Unit,
     onOpenTrash: () -> Unit,
 ) {
     val internal = state.volumes.first()
     val downloads = internal.root.resolve(Environment.DIRECTORY_DOWNLOADS)
     val folder = state.active.folder
-    val inDownloads = folder.startsWith(downloads)
+    val collection = state.collection?.kind
+    val inDownloads = collection == null && folder.startsWith(downloads)
     // Mais estreito que o padrão, para sobrar onde tocar e fechar.
     ModalDrawerSheet(drawer, Modifier.width(300.dp)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
             for (volume in state.volumes) {
                 Place(
                     if (volume == internal) R.drawable.ic_storage else R.drawable.ic_sd_card,
-                    selected = !inDownloads && state.volumes.containing(folder) == volume,
+                    selected = collection == null && !inDownloads && state.volumes.containing(folder) == volume,
                     onClick = { onOpenFolder(volume.root) },
                 ) {
                     Text(volume.name)
@@ -57,10 +60,22 @@ internal fun PlacesMenu(
             Place(R.drawable.ic_download, inDownloads, { onOpenFolder(downloads) }) {
                 Text(stringResource(R.string.downloads))
             }
+            for ((kind, icon) in COLLECTIONS) {
+                Place(icon, kind == collection, { onOpenCollection(kind) }) { Text(stringResource(kind.label)) }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Place(R.drawable.ic_delete, selected = false, onOpenTrash) { Text(stringResource(R.string.trash)) }
         }
     }
 }
+
+private val COLLECTIONS = listOf(
+    FileKind.IMAGE to R.drawable.ic_image,
+    FileKind.AUDIO to R.drawable.ic_audio,
+    FileKind.VIDEO to R.drawable.ic_video,
+    FileKind.DOCUMENT to R.drawable.ic_file,
+    FileKind.APP to R.drawable.ic_apps,
+)
 
 @Composable
 private fun Place(icon: Int, selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit) {

@@ -113,6 +113,7 @@
     <string name="kind_app">Aplicativos (APK)</string>
     <string name="remove_filter">Remover filtro</string>
     <string name="nothing_of_kind">Nada deste tipo nesta pasta</string>
+    <string name="empty_collection">Nenhum arquivo deste tipo no aparelho</string>
     <string name="sort">Ordenar</string>
     <string name="sort_name">Nome</string>
     <string name="sort_date">Data</string>

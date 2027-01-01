@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.joaobueno13.nexo.data.LocalAppearanceRepository
+import com.joaobueno13.nexo.data.LocalMediaRepository
 import com.joaobueno13.nexo.data.LocalOptionsRepository
 import com.joaobueno13.nexo.data.removableVolumes
 import com.joaobueno13.nexo.domain.Theme
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
                     app.transfers,
                     app.archives,
                     LocalOptionsRepository(context),
+                    LocalMediaRepository(context),
                     app.queue::enqueue,
                     Volume(
                         Environment.getExternalStorageDirectory().toPath(),

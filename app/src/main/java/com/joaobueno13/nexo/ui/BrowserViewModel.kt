@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.joaobueno13.nexo.data.ArchiveRepository
 import com.joaobueno13.nexo.data.FileRepository
+import com.joaobueno13.nexo.data.MediaRepository
 import com.joaobueno13.nexo.data.OptionsRepository
 import com.joaobueno13.nexo.data.TransferRepository
 import com.joaobueno13.nexo.data.TrashRepository
@@ -107,6 +108,9 @@ data class Search(
     val error: FolderError? = null,
 )
 
+/** Todos os arquivos de um tipo, de qualquer pasta. */
+data class MediaCollection(val kind: FileKind, val content: FolderContent = FolderContent.Loading)
+
 /** [totals] é parcial enquanto [counting]. */
 data class Properties(val items: List<FileItem>, val totals: Totals = Totals(), val counting: Boolean = true)
 
@@ -126,6 +130,7 @@ data class BrowserState(
     val conflict: ConflictPrompt? = null,
     val extract: ExtractPrompt? = null,
     val search: Search? = null,
+    val collection: MediaCollection? = null,
     val properties: Properties? = null,
     val batch: BatchRename? = null,
     /** Null até a primeira leitura do que ficou salvo. */
@@ -140,6 +145,7 @@ class BrowserViewModel(
     private val transfers: TransferRepository,
     private val archives: ArchiveRepository,
     private val savedOptions: OptionsRepository,
+    private val media: MediaRepository,
     private val enqueue: (Operation) -> Unit,
     private val internalStorage: Volume,
     private val removableVolumes: suspend () -> List<Volume>,
@@ -155,9 +161,11 @@ class BrowserViewModel(
 
     private var loadJob: Job? = null
     private var searchJob: Job? = null
+    private var collectionJob: Job? = null
     private var countJob: Job? = null
 
     fun open(folder: Path) {
+        closeCollection()
         val tab = _state.value.active
         if (folder == tab.folder) return
         updateActiveTab { TabState(Visit(folder), it.history + it.visit, filter = it.filter) }
@@ -167,6 +175,7 @@ class BrowserViewModel(
     /** Fecha a busca ou desmarca a seleção, se houver; senão volta no histórico. */
     fun goBack() {
         if (_state.value.search != null) return closeSearch()
+        if (_state.value.collection != null) return closeCollection()
         if (_state.value.active.selection.isNotEmpty()) return clearSelection()
         val previous = _state.value.active.history.lastOrNull() ?: return
         updateActiveTab { TabState(previous, it.history.dropLast(1), filter = it.filter) }
@@ -181,6 +190,7 @@ class BrowserViewModel(
 
     /** Relê a pasta da aba visível mantendo a lista atual até o resultado chegar. */
     fun refresh() {
+        _state.value.collection?.let { loadCollection(it.kind) }
         // Trocar de aba ou de pasta passa por aqui, então o resultado sempre é da aba ativa.
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
@@ -246,14 +256,40 @@ class BrowserViewModel(
         }
     }
 
+    /** Relê também quais são os armazenamentos: o cartão pode ter sido trocado com o app na tela. */
     fun loadSpaces() {
         viewModelScope.launch {
-            for (volume in _state.value.volumes) {
+            val volumes = listOf(internalStorage) + removableVolumes()
+            _state.update { it.copy(volumes = volumes) }
+            for (volume in volumes) {
                 val space = repository.space(volume.root)
                 _state.update {
                     it.copy(spaces = if (space == null) it.spaces - volume.root else it.spaces + (volume.root to space))
                 }
             }
+        }
+    }
+
+    fun openCollection(kind: FileKind) {
+        _state.update { it.copy(collection = MediaCollection(kind)) }
+        loadCollection(kind)
+    }
+
+    private fun closeCollection() {
+        collectionJob?.cancel()
+        _state.update { it.copy(collection = null) }
+    }
+
+    /** Mantém a lista atual até o resultado chegar. */
+    private fun loadCollection(kind: FileKind) {
+        collectionJob?.cancel()
+        collectionJob = viewModelScope.launch {
+            val content = try {
+                FolderContent.Loaded(media.list(kind))
+            } catch (e: IOException) {
+                FolderContent.Failed(folderError(e))
+            }
+            _state.update { it.copy(collection = MediaCollection(kind, content)) }
         }
     }
 
@@ -296,9 +332,10 @@ class BrowserViewModel(
         }
     }
 
-    /** Fecha a busca e mostra o item selecionado na pasta dele. */
+    /** Fecha a busca ou a coleção e mostra o item selecionado na pasta dele. */
     fun showInFolder(item: FileItem) {
         closeSearch()
+        closeCollection()
         updateActiveTab {
             val visit = Visit(item.path.parent).apply { reveal = item.path }
             val history = if (visit.folder == it.folder) it.history else it.history + it.visit
