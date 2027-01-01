@@ -19,17 +19,23 @@ Precisa de Android 11 ou mais novo.
 
 ## Usar
 
-- **Duas abas:** cada uma tem a sua pasta. Para copiar ou mover, selecione os itens em uma, troque de aba e toque em **Colar aqui**.
-- **Selecionar:** toque e segure um item. As outras ações ficam em **⋮**.
-- **Caminho:** toque em qualquer parte dele para voltar àquela pasta. Toque na primeira para trocar entre o armazenamento interno e o cartão SD.
+- **Duas abas:** cada uma tem a sua pasta. Arraste a tela para o lado para trocar; os dois pontos embaixo mostram em qual você está.
+- **Selecionar:** toque e segure um item. As ações aparecem embaixo, e o resto fica no **⋮** ao lado delas.
+- **Copiar ou mover:** selecione os itens, toque em copiar ou mover, vá até a outra pasta ou aba e toque em **Colar aqui**.
+- **Menu ☰:** armazenamento interno e cartão SD, com o espaço livre, além de Downloads, imagens, músicas, vídeos, documentos, APKs e a lixeira.
+- **Menu ⋮:** lista ou grade, filtro por tipo de arquivo, ordenação, arquivos ocultos e aparência.
+- **Caminho:** toque em qualquer parte dele para voltar àquela pasta.
 - **Operações longas:** pode apagar a tela ou trocar de app; o progresso e o botão de cancelar ficam na notificação.
 
 | Recurso | O que faz |
 |---|---|
 | Lixeira | Recebe o que você exclui, até você restaurar ou esvaziar |
 | Busca | Procura pelo nome na pasta atual e nas subpastas, sem diferenciar acentos |
+| Imagens, músicas, vídeos, documentos e APKs | Junta os arquivos de todas as pastas, pelo índice que o Android já mantém |
+| Filtro | Mostra só um tipo de arquivo na aba; as pastas continuam visíveis |
 | Ordenação | Por nome, data, tamanho ou tipo; mostra ou esconde os arquivos ocultos |
-| Miniaturas | De fotos e vídeos, na própria lista |
+| Lista ou grade | Com miniaturas de fotos e vídeos |
+| Aparência | Tema escuro, claro ou igual ao do sistema, e seis cores de destaque |
 | Editor de texto | Abre `.txt`, `.md`, `.json`, `.csv` e parecidos, e recupera o rascunho se o app for fechado |
 | Renomear em lote | Troca um trecho, acrescenta texto ou numera, com prévia |
 | Propriedades | Tamanho total e quantidade de itens das pastas |
@@ -55,6 +61,8 @@ Precisa de Android 11 ou mais novo.
 
 - Não abre `Android/data` nem `Android/obb`, bloqueados pelo Android, e não acessa pendrive, nuvem ou rede.
 - Não instala APKs.
+- Nas coleções do menu ☰ não dá para selecionar. Mostre o arquivo na pasta dele: ele já chega selecionado.
+- As coleções não mostram o que está em pastas ocultas. Fotos, músicas, vídeos e documentos em pastas com `.nomedia` também ficam de fora.
 - Não abre arquivos 7z do tipo PPMd nem arquivos Zstandard; o app avisa quando encontra um.
 - O editor aceita arquivos de até 1 MB e linhas de até 100 mil caracteres.
 - Renomear em lote não tem "Desfazer". Confira a prévia.

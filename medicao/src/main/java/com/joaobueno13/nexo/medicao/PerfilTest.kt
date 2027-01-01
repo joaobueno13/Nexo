@@ -24,6 +24,7 @@ class PerfilTest {
     @Test
     fun generate() = rule.collect(APP) {
         start()
+        openAndCloseMenu()
         openFolder()
         scroll()
     }

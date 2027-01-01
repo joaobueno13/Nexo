@@ -30,6 +30,13 @@ internal fun MacrobenchmarkScope.start() {
     device.wait(Until.hasObject(By.text(NAME)), WAIT)
 }
 
+internal fun MacrobenchmarkScope.openAndCloseMenu() {
+    device.findObject(By.desc("Abrir menu")).click()
+    check(device.wait(Until.hasObject(By.text("Lixeira")), WAIT)) { "O menu não abriu" }
+    device.pressBack()
+    check(device.wait(Until.gone(By.text("Lixeira")), WAIT)) { "O menu não fechou" }
+}
+
 internal fun MacrobenchmarkScope.openFolder() {
     device.findObject(By.text(NAME)).click()
     check(device.wait(Until.hasObject(By.text("aaa.txt")), WAIT)) { "A pasta não abriu" }
