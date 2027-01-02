@@ -122,7 +122,7 @@ Versão 1.1, nova interface:
 - [x] 13. Topo novo e menu ☰ com armazenamentos, Downloads e lixeira
 - [x] 14. Menu ⋮ com visualização, filtro e ordenação
 - [x] 15. Fotos, músicas, vídeos, documentos e aplicativos no menu ☰, pelo índice do Android, consultado só ao abrir
-- [ ] 16. Medição, README e versão 1.1.0
+- [x] 16. Medição, README e versão 1.1.0
 
 ## 9. Critérios de aceite
 
